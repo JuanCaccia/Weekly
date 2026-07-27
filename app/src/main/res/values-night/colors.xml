@@ -4,4 +4,10 @@
     <color name="priority_low">#2E4D31</color>
     <color name="priority_medium">#5C4524</color>
     <color name="priority_high">#5C2E31</color>
+
+    <!-- Occupancy Colors (Heatmap style for Dark Mode) -->
+    <color name="occupancy_low">#2E4D31</color>
+    <color name="occupancy_high">#5C4524</color>
+    <color name="occupancy_very_high">#5C2E31</color>
+    <color name="outline">#49454F</color>
 </resources>

@@ -13,6 +13,7 @@
         android:layout_gravity="center"
         android:layout_marginBottom="16dp"
         android:text="Nueva Actividad"
+        android:textColor="?attr/colorOnSurface"
         android:textSize="20sp"
         android:textStyle="bold" />
 
@@ -105,6 +106,31 @@
         </com.google.android.material.textfield.TextInputLayout>
     </LinearLayout>
 
+    <com.google.android.material.switchmaterial.SwitchMaterial
+        android:id="@+id/switchImportant"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="8dp"
+        android:text="Evento importante"
+        android:visibility="gone" />
+
+    <HorizontalScrollView
+        android:id="@+id/scrollImportantColors"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="16dp"
+        android:scrollbars="none"
+        android:visibility="gone">
+
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/chipGroupImportantColors"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            app:singleSelection="true"
+            app:selectionRequired="true">
+        </com.google.android.material.chip.ChipGroup>
+    </HorizontalScrollView>
+
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnReminders"
         style="@style/Widget.MaterialComponents.Button.OutlinedButton"
@@ -114,30 +140,6 @@
         android:text="RECORDATORIOS"
         app:icon="@drawable/ic_notification" />
 
-    <com.google.android.material.switchmaterial.SwitchMaterial
-        android:id="@+id/switchImportant"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="8dp"
-        android:text="Marcar como Importante"
-        android:visibility="gone" />
-
-    <HorizontalScrollView
-        android:id="@+id/scrollPalette"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="16dp"
-        android:scrollbars="none"
-        android:visibility="gone">
-
-        <com.google.android.material.chip.ChipGroup
-            android:id="@+id/chipGroupPalette"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            app:singleSelection="true"
-            app:selectionRequired="true">
-        </com.google.android.material.chip.ChipGroup>
-    </HorizontalScrollView>
 
     <TextView
         android:id="@+id/textPriorityHeader"
@@ -145,6 +147,7 @@
         android:layout_height="wrap_content"
         android:layout_marginBottom="8dp"
         android:text="Prioridad"
+        android:textColor="?attr/colorOnSurface"
         android:textStyle="bold" />
 
     <HorizontalScrollView

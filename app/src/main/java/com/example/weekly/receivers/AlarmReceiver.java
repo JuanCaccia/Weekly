@@ -34,6 +34,7 @@ public class AlarmReceiver extends BroadcastReceiver {
 
     private static final String TAG = "AlarmReceiver";
     public static final String ACTION_DONE = "com.example.weekly.ACTION_DONE";
+    public static final String ACTION_DISMISS = "com.example.weekly.ACTION_DISMISS";
 
     @Inject
     TaskRepository repository;
@@ -49,10 +50,13 @@ public class AlarmReceiver extends BroadcastReceiver {
         if (ACTION_DONE.equals(intent.getAction())) {
             Log.d(TAG, "Acción 'Hecho' recibida para Tarea ID: " + taskId);
             markTaskAsDone(taskId);
-            NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-            if (manager != null) {
-                manager.cancel(notificationId);
-            }
+            cancelNotification(context, notificationId);
+            return;
+        }
+
+        if (ACTION_DISMISS.equals(intent.getAction())) {
+            Log.d(TAG, "Acción 'Descartar' recibida para Notificación ID: " + notificationId);
+            cancelNotification(context, notificationId);
             return;
         }
 
@@ -66,6 +70,7 @@ public class AlarmReceiver extends BroadcastReceiver {
         // Obtener datos de tiempo si tiene bloque horario
         boolean hasTimeBlock = intent.getBooleanExtra("HAS_TIME_BLOCK", false);
         String startTimeStr = intent.getStringExtra("START_TIME");
+        boolean isTask = intent.getBooleanExtra("IS_TASK", true); // Por defecto true para retrocompatibilidad
 
         Log.d(TAG, String.format("Mostrando notificación para: %s (Es recordatorio previo: %b)", title, isPreReminder));
 
@@ -73,10 +78,10 @@ public class AlarmReceiver extends BroadcastReceiver {
             vibrateLong(context);
         }
 
-        showNotification(context, taskId, notificationId, title, isImportant, colorHex, minutesBefore, isPreReminder, baseTimeMillis, hasTimeBlock, startTimeStr);
+        showNotification(context, taskId, notificationId, title, isImportant, colorHex, minutesBefore, isPreReminder, baseTimeMillis, hasTimeBlock, startTimeStr, isTask);
     }
 
-    private void showNotification(Context context, long taskId, int notificationId, String title, boolean isImportant, String colorHex, int minutesBefore, boolean isPreReminder, long baseTimeMillis, boolean hasTimeBlock, String startTimeStr) {
+    private void showNotification(Context context, long taskId, int notificationId, String title, boolean isImportant, String colorHex, int minutesBefore, boolean isPreReminder, long baseTimeMillis, boolean hasTimeBlock, String startTimeStr, boolean isTask) {
         String channelId = isImportant ? NotificationHelper.CHANNEL_CRITICAL_EVENTS : NotificationHelper.CHANNEL_REMINDERS;
 
         Intent contentIntent = new Intent(context, MainActivity.class);
@@ -137,9 +142,25 @@ public class AlarmReceiver extends BroadcastReceiver {
                 .setPriority(isImportant ? NotificationCompat.PRIORITY_MAX : NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(!isImportant) 
                 .setOngoing(isImportant)    
-                .setContentIntent(contentPendingIntent)
-                .addAction(R.drawable.ic_check, "Hecho", donePendingIntent)
-                .addAction(R.drawable.ic_snooze, "Posponer 15 min", snoozePendingIntent);
+                .setContentIntent(contentPendingIntent);
+
+        if (isTask) {
+            builder.addAction(R.drawable.ic_check, "Hecho", donePendingIntent)
+                   .addAction(R.drawable.ic_snooze, "Posponer 15 min", snoozePendingIntent);
+        } else {
+            // Para eventos (prioridad null), solo un botón de cerrar/OK que no hace nada en DB
+            // Podríamos usar el mismo donePendingIntent si solo cierra la notificación, 
+            // pero el usuario pidió explícitamente que no dispare acciones de cambio de estado.
+            // Si el builder tiene autoCancel(!isImportant), deslizarla ya la quita.
+            // Añadiremos un botón "Entendido" que simplemente cancela la notificación si es persistente.
+            Intent dismissIntent = new Intent(context, AlarmReceiver.class);
+            dismissIntent.setAction(ACTION_DISMISS);
+            dismissIntent.putExtra("NOTIFICATION_ID", notificationId);
+            PendingIntent dismissPendingIntent = PendingIntent.getBroadcast(context, notificationId + 3, dismissIntent, 
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+            
+            builder.addAction(R.drawable.ic_check, "Entendido", dismissPendingIntent);
+        }
 
         if (isImportant && colorHex != null && !colorHex.isEmpty()) {
             try {
@@ -154,6 +175,13 @@ public class AlarmReceiver extends BroadcastReceiver {
         NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager != null) {
             manager.notify(notificationId, builder.build());
+        }
+    }
+
+    private void cancelNotification(Context context, int notificationId) {
+        NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager != null) {
+            manager.cancel(notificationId);
         }
     }
 

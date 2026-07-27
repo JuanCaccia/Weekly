@@ -12,6 +12,7 @@ import com.example.weekly.domain.HeatmapService;
 import com.example.weekly.domain.Task;
 import com.example.weekly.domain.TaskRepository;
 import com.example.weekly.domain.TimeSlot;
+import com.example.weekly.domain.utils.TimeGridUtils;
 import com.example.weekly.ui.models.DayPlan;
 import com.example.weekly.ui.usecases.ProjectWeekUseCase;
 import com.example.weekly.utils.TaskAlarmScheduler;
@@ -269,35 +270,36 @@ public class MainViewModel extends ViewModel {
                 }
 
                 java.time.LocalTime adjustedStartTime = newStartTime;
-                java.time.LocalTime adjustedEndTime = adjustedStartTime.plusMinutes(durationMinutes);
+                java.time.LocalTime adjustedEndTime = TimeGridUtils.clampEndTime(adjustedStartTime, (int) durationMinutes);
 
                 // Obtener tareas del día para verificar colisiones
                 List<Task> dayTasks = taskRepository.findByDate(newDate);
                 
                 // Verificar si hay una colisión en el lugar del drop.
-                // Si la hay, cancelamos el movimiento para evitar que la tarea se oculte o desplace otras inesperadamente.
                 boolean finalCollision = false;
                 for (Task existing : dayTasks) {
                     if (Objects.equals(existing.id, taskId) || !existing.isHasTimeBlock()) continue;
                     
+                    // Lógica de colisión: (StartA < EndB) && (EndA > StartB)
                     if (adjustedStartTime.isBefore(existing.getEndTime()) && adjustedEndTime.isAfter(existing.getStartTime())) {
                         finalCollision = true;
                         break;
                     }
                 }
 
-                // Si hay colisión, no guardamos cambios (la tarea vuelve a su posición original al recargar el LiveData)
                 if (finalCollision) {
-                    // Opcional: Podrías enviar un mensaje de error a la UI
-                    // _errorMessage.postValue("No hay espacio suficiente para mover la actividad aquí");
+                    _errorMessage.postValue("No se puede mover: coincide con otra actividad");
+                    _weekOffset.postValue(_weekOffset.getValue());
                     return;
                 }
 
-                // Si llegamos aquí es porque el espacio está libre
+                // Actualizar los campos de la tarea
                 task.setStartTime(adjustedStartTime);
                 task.setEndTime(adjustedEndTime);
                 task.setDeadline(java.time.LocalDateTime.of(newDate, adjustedStartTime));
                 task.setHasTimeBlock(true);
+                // Si la tarea tenía duracionMinutos guardada, la respetamos o actualizamos
+                task.setDuracionMinutos((int) durationMinutes);
 
                 Task savedTask = taskRepository.save(task);
                 if (savedTask != null) {

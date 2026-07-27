@@ -92,26 +92,29 @@ public class SpleetTaskAdapter extends ListAdapter<SpleetTaskAdapter.SpleetItem,
     }
 
     static class TaskViewHolder extends RecyclerView.ViewHolder {
-        TextView title, time, priorityLabel;
-        View indicator, dragHandle;
+        TextView title, time;
+        View indicator;
 
         public TaskViewHolder(@NonNull View itemView) {
             super(itemView);
             title = itemView.findViewById(R.id.textTaskTitle);
             time = itemView.findViewById(R.id.textTaskTime);
-            priorityLabel = itemView.findViewById(R.id.textPriorityLabel);
             indicator = itemView.findViewById(R.id.priorityIndicator);
-            dragHandle = itemView.findViewById(R.id.imgDragHandle);
             itemView.findViewById(R.id.checkCompleted).setVisibility(View.GONE);
         }
 
         public void bind(SpleetTask task, OnSpleetInteractionListener listener) {
             title.setText(task.title);
-            
-            if (dragHandle != null) {
-                dragHandle.setVisibility(View.GONE);
-            }
 
+            itemView.setOnClickListener(v -> {
+                if (listener != null) listener.onEdit(task);
+            });
+
+            itemView.setOnLongClickListener(v -> {
+                if (listener != null) listener.onDelete(task);
+                return true;
+            });
+            
             if (task.hasTimeBlock && task.startTime != null && task.endTime != null) {
                 time.setVisibility(View.VISIBLE);
                 time.setText(task.startTime.format(TIME_FORMATTER) + " - " + task.endTime.format(TIME_FORMATTER));
@@ -119,28 +122,17 @@ public class SpleetTaskAdapter extends ListAdapter<SpleetTaskAdapter.SpleetItem,
                 time.setVisibility(View.GONE);
             }
 
-            indicator.setVisibility(View.GONE);
-
             if (task.priority != null) {
                 int color = getPriorityColor(task.priority, itemView);
-                String priorityName = task.priority.name();
-                
-                priorityLabel.setVisibility(View.VISIBLE);
-                priorityLabel.setBackgroundColor(color);
-                priorityLabel.setText(priorityName);
+                indicator.setBackgroundColor(color);
             } else {
-                priorityLabel.setVisibility(View.VISIBLE);
                 if (task.isImportant) {
-                    priorityLabel.setBackgroundColor(0xFFFFD700); // Dorado
-                    priorityLabel.setText("EVENTO IMP.");
+                    indicator.setBackgroundColor(ContextCompat.getColor(itemView.getContext(), R.color.priority_high));
                 } else {
-                    priorityLabel.setBackgroundColor(0xFFBDBDBD); // Gris
-                    priorityLabel.setText("EVENTO");
+                    indicator.setBackgroundColor(0xFFE0E0E0);
                 }
             }
-
-            itemView.setOnClickListener(v -> listener.onEdit(task));
-            itemView.setOnLongClickListener(null);
+            indicator.setVisibility(View.VISIBLE);
         }
 
         private int getPriorityColor(Priority priority, View view) {

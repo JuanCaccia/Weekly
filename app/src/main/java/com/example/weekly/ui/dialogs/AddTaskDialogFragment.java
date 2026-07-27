@@ -13,6 +13,7 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
+import android.util.TypedValue;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.example.weekly.R;
@@ -43,33 +44,37 @@ public class AddTaskDialogFragment extends BottomSheetDialogFragment {
 
     private static final String ARG_DATE = "arg_date";
     private static final String ARG_TASK_ID = "arg_task_id";
+    private static final String ARG_SOURCE = "arg_source";
 
     private LocalDate selectedDate;
     private Long editingTaskId = null;
+    private String source = "SEMANA";
     private LocalTime startTime = LocalTime.of(9, 0);
     private LocalTime endTime = LocalTime.of(10, 0);
     private final DateTimeFormatter timeFormatter = DateTimeFormatter.ofPattern("HH:mm");
     private List<TaskReminder> tempReminders = new ArrayList<>();
 
-    public static AddTaskDialogFragment newInstance(LocalDate date) {
+    public static AddTaskDialogFragment newInstance(LocalDate date, String source) {
         AddTaskDialogFragment fragment = new AddTaskDialogFragment();
         Bundle args = new Bundle();
         args.putSerializable(ARG_DATE, date);
+        args.putString(ARG_SOURCE, source);
         fragment.setArguments(args);
         return fragment;
     }
 
-    public static AddTaskDialogFragment newInstance(LocalDate date, long taskId) {
+    public static AddTaskDialogFragment newInstance(LocalDate date, long taskId, String source) {
         AddTaskDialogFragment fragment = new AddTaskDialogFragment();
         Bundle args = new Bundle();
         args.putSerializable(ARG_DATE, date);
         args.putLong(ARG_TASK_ID, taskId);
+        args.putString(ARG_SOURCE, source);
         fragment.setArguments(args);
         return fragment;
     }
 
-    public static AddTaskDialogFragment newInstanceForEdit(LocalDate date, long taskId) {
-        return newInstance(date, taskId);
+    public static AddTaskDialogFragment newInstanceForEdit(LocalDate date, long taskId, String source) {
+        return newInstance(date, taskId, source);
     }
 
     @Override
@@ -79,6 +84,9 @@ public class AddTaskDialogFragment extends BottomSheetDialogFragment {
             selectedDate = (LocalDate) getArguments().getSerializable(ARG_DATE);
             if (getArguments().containsKey(ARG_TASK_ID)) {
                 editingTaskId = getArguments().getLong(ARG_TASK_ID);
+            }
+            if (getArguments().containsKey(ARG_SOURCE)) {
+                source = getArguments().getString(ARG_SOURCE);
             }
         }
     }
@@ -100,15 +108,15 @@ public class AddTaskDialogFragment extends BottomSheetDialogFragment {
         TextInputLayout layoutTitle = view.findViewById(R.id.layoutTaskTitle);
         TextInputEditText editTitle = view.findViewById(R.id.editTaskTitle);
         SwitchMaterial switchTimeBlock = view.findViewById(R.id.switchTimeBlock);
+        SwitchMaterial switchImportant = view.findViewById(R.id.switchImportant);
+        View scrollImportantColors = view.findViewById(R.id.scrollImportantColors);
+        ChipGroup chipGroupImportantColors = view.findViewById(R.id.chipGroupImportantColors);
         
         TextInputLayout layoutStartTime = view.findViewById(R.id.layoutStartTime);
         TextInputLayout layoutEndTime = view.findViewById(R.id.layoutEndTime);
         Button btnStartTime = view.findViewById(R.id.btnStartTime);
         Button btnEndTime = view.findViewById(R.id.btnEndTime);
         
-        SwitchMaterial switchImportant = view.findViewById(R.id.switchImportant);
-        View scrollPalette = view.findViewById(R.id.scrollPalette);
-        ChipGroup chipGroupPalette = view.findViewById(R.id.chipGroupPalette);
 
         TextView textPriorityHeader = view.findViewById(R.id.textPriorityHeader);
         View scrollPriority = view.findViewById(R.id.scrollPriority);
@@ -125,27 +133,38 @@ public class AddTaskDialogFragment extends BottomSheetDialogFragment {
         textTitleDialog.setText("Nueva Actividad - " + dateFormatted);
 
         setupPriorityChips(chipGroupPriority);
-        setupPaletteChips(chipGroupPalette);
+        setupImportantColorChips(chipGroupImportantColors);
+
+        if ("SEMANA".equals(source)) {
+            switchImportant.setVisibility(View.VISIBLE);
+            scrollImportantColors.setVisibility(switchImportant.isChecked() ? View.VISIBLE : View.GONE);
+        } else {
+            switchImportant.setVisibility(View.GONE);
+            scrollImportantColors.setVisibility(View.GONE);
+        }
+
+        switchImportant.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            scrollImportantColors.setVisibility(isChecked ? View.VISIBLE : View.GONE);
+        });
 
         toggleGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
             if (isChecked) {
                 if (checkedId == R.id.btnTypeEvent) {
                     textPriorityHeader.setVisibility(View.GONE);
                     scrollPriority.setVisibility(View.GONE);
-                    switchImportant.setVisibility(View.VISIBLE);
+                    if ("SEMANA".equals(source)) {
+                        switchImportant.setVisibility(View.VISIBLE);
+                        scrollImportantColors.setVisibility(switchImportant.isChecked() ? View.VISIBLE : View.GONE);
+                    }
                 } else {
                     textPriorityHeader.setVisibility(View.VISIBLE);
                     scrollPriority.setVisibility(View.VISIBLE);
                     switchImportant.setVisibility(View.GONE);
-                    switchImportant.setChecked(false);
-                    scrollPalette.setVisibility(View.GONE);
+                    scrollImportantColors.setVisibility(View.GONE);
                 }
             }
         });
 
-        switchImportant.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            scrollPalette.setVisibility(isChecked ? View.VISIBLE : View.GONE);
-        });
 
         switchTimeBlock.setOnCheckedChangeListener((buttonView, isChecked) -> {
             int visibility = isChecked ? View.VISIBLE : View.GONE;
@@ -200,11 +219,13 @@ public class AddTaskDialogFragment extends BottomSheetDialogFragment {
 
                 if (task.isEvent()) {
                     toggleGroup.check(R.id.btnTypeEvent);
-                    switchImportant.setVisibility(View.VISIBLE);
-                    switchImportant.setChecked(task.isImportant());
-                    if (task.isImportant()) {
-                        scrollPalette.setVisibility(View.VISIBLE);
-                        selectPaletteChip(chipGroupPalette, task.getImportantColor());
+                    switchImportant.setChecked(task.importante);
+                    if (task.importante) {
+                        selectImportantColorChip(chipGroupImportantColors, task.getImportantColor());
+                    }
+                    if ("SEMANA".equals(source)) {
+                        switchImportant.setVisibility(View.VISIBLE);
+                        scrollImportantColors.setVisibility(task.importante ? View.VISIBLE : View.GONE);
                     }
                 } else {
                     toggleGroup.check(R.id.btnTypeTask);
@@ -235,16 +256,9 @@ public class AddTaskDialogFragment extends BottomSheetDialogFragment {
 
             boolean isEvent = toggleGroup.getCheckedButtonId() == R.id.btnTypeEvent;
             Priority priority = null;
-            boolean isImportant = false;
-            String color = null;
 
             if (!isEvent) {
                 priority = getSelectedPriority(chipGroupPriority);
-            } else {
-                isImportant = switchImportant.isChecked();
-                if (isImportant) {
-                    color = getSelectedPaletteColor(chipGroupPalette);
-                }
             }
             
             Task task;
@@ -259,8 +273,8 @@ public class AddTaskDialogFragment extends BottomSheetDialogFragment {
                 task.setTitle(title);
                 task.setEvent(isEvent);
                 task.setPriority(priority);
-                task.setImportant(isImportant);
-                task.setImportantColor(color);
+                task.importante = isEvent && switchImportant.isChecked();
+                task.setImportantColor(task.importante ? getSelectedImportantColor(chipGroupImportantColors) : null);
                 task.setHasTimeBlock(hasTime);
                 if (hasTime) {
                     task.setStartTime(startTime);
@@ -297,11 +311,72 @@ public class AddTaskDialogFragment extends BottomSheetDialogFragment {
         }
     }
 
-    private void setupPriorityChips(ChipGroup group) {
-        group.removeAllViews();
-        addPriorityChip(group, Priority.LOW, "Baja", R.color.priority_low);
-        addPriorityChip(group, Priority.MEDIUM, "Media", R.color.priority_medium);
-        addPriorityChip(group, Priority.HIGH, "Alta", R.color.priority_high);
+    private void setupPriorityChips(ChipGroup chipGroup) {
+        chipGroup.removeAllViews();
+        addPriorityChip(chipGroup, Priority.LOW, "Baja", R.color.priority_low);
+        addPriorityChip(chipGroup, Priority.MEDIUM, "Media", R.color.priority_medium);
+        addPriorityChip(chipGroup, Priority.HIGH, "Alta", R.color.priority_high);
+        selectPriorityChip(chipGroup, Priority.LOW);
+    }
+
+    private void setupImportantColorChips(ChipGroup chipGroup) {
+        chipGroup.removeAllViews();
+        String[] colorNames = {"lavender", "blue", "cyan", "mint", "green", "yellow", "orange", "pink", "rose"};
+        int[] colorRes = {
+                R.color.cat_lavender, R.color.cat_blue, R.color.cat_cyan,
+                R.color.cat_mint, R.color.cat_green, R.color.cat_yellow,
+                R.color.cat_orange, R.color.cat_pink, R.color.cat_rose
+        };
+
+        for (int i = 0; i < colorNames.length; i++) {
+            addImportantColorChip(chipGroup, colorNames[i], colorRes[i]);
+        }
+        selectImportantColorChip(chipGroup, "lavender");
+    }
+
+    private void addImportantColorChip(ChipGroup chipGroup, String colorName, int colorRes) {
+        Chip chip = new Chip(requireContext());
+        chip.setTag(colorName);
+        chip.setCheckable(true);
+        chip.setChipBackgroundColor(ColorStateList.valueOf(ContextCompat.getColor(requireContext(), colorRes)));
+        
+        // Chip circular pequeño para selección de color
+        int size = (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 40, getResources().getDisplayMetrics());
+        chip.setLayoutParams(new ViewGroup.LayoutParams(size, size));
+        chip.setChipCornerRadius(size / 2f);
+        chip.setPadding(0, 0, 0, 0);
+        chip.setText(""); 
+        
+        // Borde para indicar selección
+        chip.setChipStrokeWidth(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 2, getResources().getDisplayMetrics()));
+        chip.setChipStrokeColor(ColorStateList.valueOf(Color.TRANSPARENT));
+
+        chip.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            chip.setChipStrokeColor(ColorStateList.valueOf(isChecked ? Color.GRAY : Color.TRANSPARENT));
+        });
+
+        chipGroup.addView(chip);
+    }
+
+    private void selectImportantColorChip(ChipGroup chipGroup, String colorName) {
+        if (colorName == null) colorName = "lavender";
+        for (int i = 0; i < chipGroup.getChildCount(); i++) {
+            Chip chip = (Chip) chipGroup.getChildAt(i);
+            if (colorName.equals(chip.getTag())) {
+                chip.setChecked(true);
+                break;
+            }
+        }
+    }
+
+    private String getSelectedImportantColor(ChipGroup chipGroup) {
+        for (int i = 0; i < chipGroup.getChildCount(); i++) {
+            Chip chip = (Chip) chipGroup.getChildAt(i);
+            if (chip.isChecked()) {
+                return (String) chip.getTag();
+            }
+        }
+        return "lavender";
     }
 
     private void addPriorityChip(ChipGroup group, Priority priority, String label, int colorRes) {
@@ -327,48 +402,6 @@ public class AddTaskDialogFragment extends BottomSheetDialogFragment {
         if (priority == Priority.LOW) chip.setChecked(true);
     }
 
-    private void setupPaletteChips(ChipGroup group) {
-        group.removeAllViews();
-        addPaletteChip(group, "lavender", R.color.cat_lavender);
-        addPaletteChip(group, "blue", R.color.cat_blue);
-        addPaletteChip(group, "cyan", R.color.cat_cyan);
-        addPaletteChip(group, "mint", R.color.cat_mint);
-        addPaletteChip(group, "green", R.color.cat_green);
-        addPaletteChip(group, "yellow", R.color.cat_yellow);
-        addPaletteChip(group, "orange", R.color.cat_orange);
-        addPaletteChip(group, "pink", R.color.cat_pink);
-        addPaletteChip(group, "rose", R.color.cat_rose);
-    }
-
-    private void addPaletteChip(ChipGroup group, String colorName, int colorRes) {
-        Chip chip = (Chip) getLayoutInflater().inflate(R.layout.layout_priority_chip, group, false);
-        chip.setText("");
-        chip.setId(View.generateViewId());
-        chip.setTag(colorName);
-        chip.setChipIconVisible(false);
-        chip.setCloseIconVisible(false);
-        
-        int color = ContextCompat.getColor(requireContext(), colorRes);
-        
-        int[][] states = new int[][]{
-                new int[]{android.R.attr.state_checked},
-                new int[]{-android.R.attr.state_checked}
-        };
-        int[] colors = new int[]{
-                color,
-                color // Siempre mostrar el color
-        };
-        chip.setChipBackgroundColor(new ColorStateList(states, colors));
-        chip.setChipStrokeColor(ColorStateList.valueOf(Color.BLACK)); // Borde para resaltar seleccion
-        chip.setChipStrokeWidth(0f);
-        
-        chip.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            chip.setChipStrokeWidth(isChecked ? 4f : 0f);
-        });
-
-        group.addView(chip);
-        if (colorName.equals("lavender")) chip.setChecked(true);
-    }
 
     private void selectPriorityChip(ChipGroup group, Priority priority) {
         for (int i = 0; i < group.getChildCount(); i++) {
@@ -380,15 +413,6 @@ public class AddTaskDialogFragment extends BottomSheetDialogFragment {
         }
     }
 
-    private void selectPaletteChip(ChipGroup group, String colorName) {
-        for (int i = 0; i < group.getChildCount(); i++) {
-            Chip chip = (Chip) group.getChildAt(i);
-            if (colorName != null && colorName.equals(chip.getTag())) {
-                chip.setChecked(true);
-                break;
-            }
-        }
-    }
 
     private Priority getSelectedPriority(ChipGroup group) {
         int checkedId = group.getCheckedChipId();
@@ -399,14 +423,6 @@ public class AddTaskDialogFragment extends BottomSheetDialogFragment {
         return Priority.LOW;
     }
 
-    private String getSelectedPaletteColor(ChipGroup group) {
-        int checkedId = group.getCheckedChipId();
-        Chip chip = group.findViewById(checkedId);
-        if (chip != null) {
-            return (String) chip.getTag();
-        }
-        return "lavender";
-    }
 
     private void showTimePicker(boolean isStart, Button btn) {
         LocalTime current = isStart ? startTime : endTime;

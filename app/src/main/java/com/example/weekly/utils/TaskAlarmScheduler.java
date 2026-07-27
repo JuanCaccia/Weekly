@@ -149,6 +149,10 @@ public class TaskAlarmScheduler {
             intent.putExtra("IMPORTANT_COLOR", task.getImportantColor());
         }
 
+        // Determinar si es una tarea (tiene prioridad) o un evento (prioridad null)
+        boolean isTask = task.getPriority() != null;
+        intent.putExtra("IS_TASK", isTask);
+
         // REQUISITO: Utilizar taskId como requestCode principal para evitar duplicados por ID de tarea
         int requestCode = notificationId;
 

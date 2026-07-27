@@ -192,6 +192,7 @@ public class ProgressFragment extends Fragment {
     private static class ImportantEventsAdapter extends RecyclerView.Adapter<ImportantEventsAdapter.ViewHolder> {
         private final List<Task> events = new ArrayList<>();
         private final DateTimeFormatter timeFormatter = DateTimeFormatter.ofPattern("HH:mm");
+        private final DateTimeFormatter dateFormatter = DateTimeFormatter.ofPattern("d/M");
 
         public void setEvents(List<Task> newEvents) {
             events.clear();
@@ -213,12 +214,20 @@ public class ProgressFragment extends Fragment {
             int color = getImportantColor(event.getImportantColor(), holder.itemView);
             holder.viewColor.setBackgroundTintList(ColorStateList.valueOf(color));
             
-            // Actualizar la hora
-            if (event.isHasTimeBlock() && event.getStartTime() != null) {
-                holder.textTime.setText(event.getStartTime().format(timeFormatter));
-            } else {
-                holder.textTime.setText("Sin Hora de Inicio");
+            // Actualizar la hora y fecha
+            StringBuilder timeString = new StringBuilder();
+            if (event.getDeadline() != null) {
+                timeString.append(event.getDeadline().toLocalDate().format(dateFormatter));
             }
+            
+            if (event.isHasTimeBlock() && event.getStartTime() != null) {
+                if (timeString.length() > 0) timeString.append(" | ");
+                timeString.append(event.getStartTime().format(timeFormatter));
+            } else if (timeString.length() == 0) {
+                timeString.append("Sin Hora de Inicio");
+            }
+            
+            holder.textTime.setText(timeString.toString());
             
             // Refinamiento de tipografía: Usar colorOnSurface del tema
             TypedValue typedValue = new TypedValue();
@@ -340,8 +349,7 @@ public class ProgressFragment extends Fragment {
                         holder.importantHighlight.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#2A2A2A")));
                     }
 
-                    double luminance = ColorUtils.calculateLuminance(importantColors.get(0));
-                    holder.textDay.setTextColor(luminance > 0.5 ? Color.BLACK : Color.WHITE);
+                    holder.textDay.setTextColor(Color.BLACK);
                     holder.textDay.setTypeface(null, android.graphics.Typeface.BOLD);
                 } else {
                     if (day.date.equals(LocalDate.now())) {
@@ -409,13 +417,14 @@ public class ProgressFragment extends Fragment {
         }
 
         private int getPriorityColor(Priority priority, Context context) {
-            boolean isDark = isDarkMode(context);
             if (priority == null) return 0xFFBDBDBD;
+            int colorRes;
             switch (priority) {
-                case HIGH: return isDark ? ContextCompat.getColor(context, R.color.priority_high_dark) : 0xFFE6A4A4;
-                case MEDIUM: return isDark ? ContextCompat.getColor(context, R.color.priority_medium_dark) : 0xFFF5C6A5;
-                default: return isDark ? ContextCompat.getColor(context, R.color.priority_low_dark) : 0xFF9ED9B3;
+                case HIGH: colorRes = R.color.priority_high; break;
+                case MEDIUM: colorRes = R.color.priority_medium; break;
+                default: colorRes = R.color.priority_low; break;
             }
+            return ContextCompat.getColor(context, colorRes);
         }
 
         @Override

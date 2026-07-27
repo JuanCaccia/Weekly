@@ -14,7 +14,7 @@
         android:paddingHorizontal="12dp"
         android:paddingBottom="12dp"
         android:text="Título de la Tarea"
-        android:textColor="#4A4458"
+        android:textColor="?attr/colorOnSurface"
         android:textSize="18sp"
         android:textStyle="bold" />
 
@@ -25,7 +25,7 @@
         android:layout_height="60dp"
         android:gravity="start|center_vertical"
         android:text="Completar / Desmarcar"
-        android:textColor="#4A4458"
+        android:textColor="?attr/colorOnSurface"
         android:textSize="16sp"
         android:insetTop="0dp"
         android:insetBottom="0dp"
@@ -33,7 +33,7 @@
         app:iconGravity="textStart"
         app:iconPadding="16dp"
         app:iconSize="24dp"
-        app:iconTint="#4A4458" />
+        app:iconTint="?attr/colorOnSurface" />
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnEdit"
@@ -42,7 +42,7 @@
         android:layout_height="60dp"
         android:gravity="start|center_vertical"
         android:text="Editar Detalles"
-        android:textColor="#4A4458"
+        android:textColor="?attr/colorOnSurface"
         android:textSize="16sp"
         android:insetTop="0dp"
         android:insetBottom="0dp"
@@ -50,6 +50,6 @@
         app:iconGravity="textStart"
         app:iconPadding="16dp"
         app:iconSize="24dp"
-        app:iconTint="#4A4458" />
+        app:iconTint="?attr/colorOnSurface" />
 
 </LinearLayout>

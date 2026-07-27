@@ -15,7 +15,10 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.example.weekly.R;
 import com.example.weekly.domain.Task;
 import com.example.weekly.ui.adapters.TaskAdapter;
+import com.example.weekly.ui.dialogs.AddTaskDialogFragment;
 import com.example.weekly.ui.viewmodels.MainViewModel;
+
+import java.time.LocalDate;
 
 import dagger.hilt.android.AndroidEntryPoint;
 
@@ -68,5 +71,12 @@ public class RemainsFragment extends Fragment implements TaskAdapter.OnTaskInter
 
     @Override
     public void onTaskArchive(Task task) {
+    }
+
+    @Override
+    public void onTaskEdit(Task task) {
+        LocalDate date = task.getDeadline() != null ? task.getDeadline().toLocalDate() : LocalDate.now();
+        AddTaskDialogFragment.newInstanceForEdit(date, task.id, "SPLIT")
+                .show(getParentFragmentManager(), "task_dialog");
     }
 }

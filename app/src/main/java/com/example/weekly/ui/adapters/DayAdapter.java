@@ -1,21 +1,20 @@
 package com.example.weekly.ui.adapters;
 
+import android.animation.ValueAnimator;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.RadialGradient;
-import android.graphics.Shader;
-import android.transition.ChangeBounds;
-import android.transition.Fade;
-import android.transition.TransitionManager;
-import android.transition.TransitionSet;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import android.util.TypedValue;
+import android.view.DragEvent;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.animation.AccelerateDecelerateInterpolator;
-import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -24,176 +23,70 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.constraintlayout.widget.ConstraintLayout;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.ColorUtils;
+import androidx.core.widget.NestedScrollView;
 import androidx.recyclerview.widget.DiffUtil;
-import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.weekly.R;
-import com.example.weekly.domain.HeatmapService;
+import com.example.weekly.ui.models.DayPlan;
 import com.example.weekly.domain.Priority;
 import com.example.weekly.domain.Task;
-import com.example.weekly.ui.models.DayPlan;
-import com.example.weekly.ui.utils.TimelineMapper;
+import com.example.weekly.domain.HeatmapService;
 import com.example.weekly.ui.views.TimelineBackgroundView;
+import com.example.weekly.ui.utils.TimelineMapper;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
-public class DayAdapter extends ListAdapter<DayPlan, RecyclerView.ViewHolder> {
-
-    private static final int TYPE_NORMAL = 0;
-    private static final int TYPE_REMAINS = 1;
-    private static final long CLICK_THRESHOLD = 300;
-    private long lastClickTime = 0;
-    private RecyclerView recyclerView;
+public class DayAdapter extends ListAdapter<DayPlan, DayAdapter.DayViewHolder> {
 
     private final OnDayPlanInteractionListener listener;
+    private final ClickGuard clickGuard;
+    private final Runnable transitionApplier;
 
     public interface OnDayPlanInteractionListener {
-        void onToggleExpansion(LocalDate date);
-        void onTaskStatusChanged(Task task, boolean completed);
+        void onTaskStatusChanged(Task task, boolean isCompleted);
         void onTaskEdit(Task task);
-        void onTaskDelete(Task task);
-        void onTaskArchive(Task task);
+        void onToggleExpansion(LocalDate date);
+        void onTaskDropped(Long taskId, LocalTime startTime, LocalDate date);
         void onRescheduleAllRemains();
         void onArchiveAllRemains();
-        void onTaskDropped(Long taskId, java.time.LocalTime newStartTime, LocalDate date);
+        boolean handleDragLocation(float x, float y); // Para scroll global
     }
 
-    public DayAdapter(OnDayPlanInteractionListener listener) {
+    public DayAdapter(OnDayPlanInteractionListener listener, ClickGuard clickGuard, Runnable transitionApplier) {
         super(new DayPlanDiffCallback());
         this.listener = listener;
-    }
-
-    @Override
-    public void onAttachedToRecyclerView(@NonNull RecyclerView recyclerView) {
-        super.onAttachedToRecyclerView(recyclerView);
-        this.recyclerView = recyclerView;
-    }
-
-    @Override
-    public void onDetachedFromRecyclerView(@NonNull RecyclerView recyclerView) {
-        super.onDetachedFromRecyclerView(recyclerView);
-        this.recyclerView = null;
-    }
-
-    private boolean canHandleClick() {
-        long now = System.currentTimeMillis();
-        if (now - lastClickTime < CLICK_THRESHOLD) return false;
-        lastClickTime = now;
-        return true;
-    }
-
-    @Override
-    public int getItemViewType(int position) {
-        return getItem(position).getType() == DayPlan.Type.REMAINS_HEADER ? TYPE_REMAINS : TYPE_NORMAL;
+        this.clickGuard = clickGuard;
+        this.transitionApplier = transitionApplier;
     }
 
     @NonNull
     @Override
-    public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        if (viewType == TYPE_REMAINS) {
-            View view = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_remains_header, parent, false);
-            return new RemainsViewHolder(view);
-        }
+    public DayViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         View view = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_day, parent, false);
         return new DayViewHolder(view);
     }
 
     @Override
-    public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
-        DayPlan plan = getItem(position);
-        if (holder instanceof RemainsViewHolder) {
-            ((RemainsViewHolder) holder).bind(plan, listener, this::applyExpansionTransition);
-        } else {
-            ((DayViewHolder) holder).bind(plan, listener, this::canHandleClick, this::applyExpansionTransition);
-        }
+    public void onBindViewHolder(@NonNull DayViewHolder holder, int position) {
+        holder.bind(getItem(position), listener, clickGuard, transitionApplier);
     }
 
-    private void applyExpansionTransition() {
-        if (recyclerView == null) return;
-        
-        TransitionSet set = new TransitionSet();
-        set.setOrdering(TransitionSet.ORDERING_TOGETHER);
-        
-        ChangeBounds changeBounds = new ChangeBounds();
-        changeBounds.setPathMotion(null); 
-        
-        set.addTransition(changeBounds);
-        set.addTransition(new Fade(Fade.IN).setDuration(150)); 
-        
-        set.setDuration(300);
-        set.setInterpolator(new AccelerateDecelerateInterpolator());
-        
-        TransitionManager.beginDelayedTransition(recyclerView, set);
-    }
-
-    static class RemainsViewHolder extends RecyclerView.ViewHolder {
-        private final TextView textSubtitle, textCount;
-        private final View remainsContent, headerTrigger;
-        private final ImageView chevron;
-        private final RecyclerView rvRemains;
-        private final Button btnRescheduleAll, btnArchiveAll;
-        private final TaskAdapter taskAdapter;
-
-        public RemainsViewHolder(@NonNull View itemView) {
-            super(itemView);
-            textSubtitle = itemView.findViewById(R.id.textRemainsSubtitle);
-            textCount = itemView.findViewById(R.id.textRemainsCount);
-            remainsContent = itemView.findViewById(R.id.remainsContent);
-            headerTrigger = itemView.findViewById(R.id.remainsHeaderTrigger);
-            chevron = itemView.findViewById(R.id.imageChevron);
-            rvRemains = itemView.findViewById(R.id.rvRemains);
-            btnRescheduleAll = itemView.findViewById(R.id.btnRescheduleAll);
-            btnArchiveAll = itemView.findViewById(R.id.btnArchiveAll);
-
-            taskAdapter = new TaskAdapter();
-            taskAdapter.setRemainsMode(true);
-            rvRemains.setLayoutManager(new LinearLayoutManager(itemView.getContext()));
-            rvRemains.setAdapter(taskAdapter);
-            
-            if (rvRemains.getItemAnimator() != null) {
-                rvRemains.getItemAnimator().setAddDuration(0);
-                rvRemains.getItemAnimator().setChangeDuration(0);
-                rvRemains.getItemAnimator().setMoveDuration(0);
-                rvRemains.getItemAnimator().setRemoveDuration(0);
-            }
-        }
-
-        public void bind(DayPlan plan, OnDayPlanInteractionListener listener, Runnable transitionApplier) {
-            int count = plan.getTasks().size();
-            textCount.setText(String.valueOf(count));
-            if (textSubtitle != null) {
-                textSubtitle.setText("Tienes " + count + " " + (count == 1 ? "tarea pendiente" : "tareas pendientes") + " de días anteriores");
-            }
-            
-            boolean isExpanded = plan.isExpanded();
-            // Actualizar contenido ANTES de cambiar visibilidad para anclaje estable
-            taskAdapter.submitList(plan.getTasks());
-            
-            remainsContent.setVisibility(isExpanded ? View.VISIBLE : View.GONE);
-            chevron.animate().rotation(isExpanded ? 180 : 0).setDuration(250).start();
-
-            headerTrigger.setOnClickListener(v -> {
-                transitionApplier.run();
-                listener.onToggleExpansion(plan.getDate());
-            });
-            btnRescheduleAll.setOnClickListener(v -> listener.onRescheduleAllRemains());
-            btnArchiveAll.setOnClickListener(v -> listener.onArchiveAllRemains());
-        }
-    }
-
-    static class DayViewHolder extends RecyclerView.ViewHolder {
+    public static class DayViewHolder extends RecyclerView.ViewHolder {
         private final TextView textDayName, textDate, textNoActivities;
-        private final View expandableLayout, dayHeader, layoutTimeline, timelineWrapper;
+        private final View expandableLayout, dayHeader, timelineWrapper;
+        private final NestedScrollView layoutTimeline;
         private final LinearLayout importantIndicatorsContainer;
         private final ImageView chevron;
         private final ChipGroup chipGroupAllDay;
@@ -201,6 +94,28 @@ public class DayAdapter extends ListAdapter<DayPlan, RecyclerView.ViewHolder> {
         private final TimelineBackgroundView timelineBackground;
         private final DateTimeFormatter timeFormatter = DateTimeFormatter.ofPattern("HH:mm");
         private float lastTouchX, lastTouchY;
+        
+        private DayPlan currentPlan;
+        private OnDayPlanInteractionListener currentListener;
+        private ClickGuard currentGuard;
+        private boolean isDraggingOver = false;
+
+        private final Handler hoverHandler = new Handler(Looper.getMainLooper());
+        private Runnable hoverRunnable;
+        private static final long DWELL_TIME = 450;
+
+        private final Handler scrollHandler = new Handler(Looper.getMainLooper());
+        private Runnable internalScrollRunnable;
+        private int internalScrollSpeed = 0;
+        private float lastDragScreenX, lastDragScreenY;
+
+        private float currentDynamicStart = 0;
+        private float currentDynamicEnd = 24;
+        private final Handler expansionHandler = new Handler(Looper.getMainLooper());
+        private Runnable expansionRunnable;
+        private ValueAnimator expansionAnimator;
+        private long edgeStartTime = 0;
+        private static final long SCROLL_DWELL_TIME = 400;
 
         public DayViewHolder(@NonNull View itemView) {
             super(itemView);
@@ -219,63 +134,127 @@ public class DayAdapter extends ListAdapter<DayPlan, RecyclerView.ViewHolder> {
         }
 
         public void bind(DayPlan plan, OnDayPlanInteractionListener listener, ClickGuard guard, Runnable transitionApplier) {
+            this.currentPlan = plan;
+            this.currentListener = listener;
+            this.currentGuard = guard;
+
             textDayName.setText(plan.getDayDisplayName());
             textDate.setText(plan.getDate().format(DateTimeFormatter.ofPattern("d/M")));
             
-            // Configurar el drop target para Drag & Drop
             List<TimelineBackgroundView.TaskSlot> taskSlots = plan.getTasks().stream()
                     .filter(t -> t.isHasTimeBlock() && t.getStartTime() != null && t.getEndTime() != null)
                     .map(t -> new TimelineBackgroundView.TaskSlot(t.id, t.getStartTime(), t.getEndTime()))
                     .collect(Collectors.toList());
             timelineBackground.setExistingTasks(taskSlots);
 
-            timelineBackground.setOnTimeSlotDroppedListener((time, event) -> {
-                android.content.ClipData clipData = event.getClipData();
-                if (clipData != null && clipData.getItemCount() > 0) {
-                    String rawInfo = clipData.getItemAt(0).getText().toString();
-                    try {
-                        // El formato es "ID|DURACION"
-                        Long taskId;
-                        if (rawInfo != null && rawInfo.contains("|")) {
-                            taskId = Long.parseLong(rawInfo.split("\\|")[0]);
-                        } else if (rawInfo != null) {
-                            taskId = Long.parseLong(rawInfo);
-                        } else {
-                            return;
-                        }
-                        
-                        listener.onTaskDropped(taskId, time, plan.getDate());
-                        
-                        // Feedback visual: pequeño parpadeo
-                        dayHeader.animate().alpha(0.5f).setDuration(100).withEndAction(() -> 
-                            dayHeader.animate().alpha(1.0f).setDuration(100).start()
-                        ).start();
-                    } catch (NumberFormatException ignored) {}
-                }
-            });
+            dayHeader.setBackgroundColor(getDensityColor(plan.getDensityLevel()));
 
-            int densityColor = getDensityColor(plan.getDensityLevel());
-            dayHeader.setBackgroundColor(densityColor);
+            View.OnDragListener dayDragListener = (v, event) -> {
+                int[] loc = new int[2];
+                v.getLocationOnScreen(loc);
+                
+                switch (event.getAction()) {
+                    case DragEvent.ACTION_DRAG_STARTED:
+                        return true;
+                    case DragEvent.ACTION_DRAG_ENTERED:
+                        isDraggingOver = true;
+                        // Elevación suave y tint sutil uniforme
+                        itemView.animate().translationZ(8f).setDuration(150).start();
+                        itemView.setAlpha(0.85f);
+                        
+                        lastDragScreenX = loc[0] + event.getX();
+                        lastDragScreenY = loc[1] + event.getY();
+
+                        if (!plan.isExpanded()) {
+                            hoverRunnable = () -> {
+                                transitionApplier.run();
+                                listener.onToggleExpansion(plan.getDate());
+                            };
+                            hoverHandler.postDelayed(hoverRunnable, DWELL_TIME);
+                        }
+                        return true;
+                    case DragEvent.ACTION_DRAG_LOCATION:
+                        float screenX = loc[0] + event.getX();
+                        float screenY = loc[1] + event.getY();
+                        lastDragScreenX = screenX;
+                        lastDragScreenY = screenY;
+                        
+                        boolean globalScrollActive = listener.handleDragLocation(screenX, screenY);
+
+                        if (plan.isExpanded() && timelineWrapper.getVisibility() == View.VISIBLE) {
+                            int[] twLoc = new int[2];
+                            timelineWrapper.getLocationOnScreen(twLoc);
+                            float yInWrapper = screenY - twLoc[1];
+                            // Si el scroll global está activo, pausamos la expansión para evitar saltos bruscos
+                            if (!globalScrollActive) {
+                                checkExpansion(yInWrapper);
+                            } else {
+                                if (expansionRunnable != null) {
+                                    expansionHandler.removeCallbacks(expansionRunnable);
+                                    expansionRunnable = null;
+                                }
+                                edgeStartTime = 0;
+                            }
+                        }
+                        if (plan.isExpanded() && timelineBackground.isShown()) {
+                            int[] tLoc = new int[2];
+                            timelineBackground.getLocationOnScreen(tLoc);
+                            float relY = screenY - tLoc[1];
+                            timelineBackground.handleExternalDrag(relY, event);
+                        }
+                        return true;
+
+                    case DragEvent.ACTION_DROP:
+                        stopInternalScroll();
+                        hoverHandler.removeCallbacks(hoverRunnable);
+                        LocalTime droppedTime = null;
+                        if (timelineBackground.isShown()) {
+                            int[] tLoc = new int[2];
+                            timelineBackground.getLocationOnScreen(tLoc);
+                            float relY = event.getY() - (tLoc[1] - loc[1]);
+                            // Sincronización: Forzar cálculo con offset de toque para coincidir exactamente con el Ghost
+                            timelineBackground.handleExternalDrag(relY, event);
+                            
+                            if (!timelineBackground.isGhostValid()) {
+                                // Drop inválido: Ignorar o ajustar no es posible aquí sin refactorizar handleManualDrop
+                                // Pero el requisito dice: "si la posición es inválida, cancela el drop"
+                                timelineBackground.hideGhost();
+                                return true; 
+                            }
+                            droppedTime = timelineBackground.getLastGhostTime();
+                        }
+                        handleManualDrop(event, droppedTime, plan.getDate(), listener);
+                        return true;
+
+                    case DragEvent.ACTION_DRAG_EXITED:
+                    case DragEvent.ACTION_DRAG_ENDED:
+                        isDraggingOver = false;
+                        stopInternalScroll();
+                        hoverHandler.removeCallbacks(hoverRunnable);
+                        itemView.animate().translationZ(0f).setDuration(200).start();
+                        itemView.setAlpha(1.0f);
+                        timelineBackground.hideGhost();
+                        return true;
+                }
+                return false;
+            };
+
+            itemView.setOnDragListener(dayDragListener);
+            dayHeader.setOnDragListener(dayDragListener);
+            expandableLayout.setOnDragListener(dayDragListener);
+            timelineBackground.setOnDragListener(dayDragListener);
+            timelineWrapper.setOnDragListener(dayDragListener);
+            timelineContainer.setOnDragListener(dayDragListener);
+            textNoActivities.setOnDragListener(dayDragListener);
 
             boolean isExpanded = plan.isExpanded();
             chevron.animate().rotation(isExpanded ? 180 : 0).setDuration(250).start();
 
-            importantIndicatorsContainer.removeAllViews();
-            List<Task> importantEvents = plan.getTasks().stream()
-                    .filter(Task::isImportant)
-                    .collect(Collectors.toList());
+            importantIndicatorsContainer.setVisibility(View.GONE);
 
-            if (!importantEvents.isEmpty()) {
-                importantIndicatorsContainer.setVisibility(View.VISIBLE);
-                for (Task event : importantEvents) {
-                    addImportantCircle(event.getImportantColor());
-                }
-            } else {
-                importantIndicatorsContainer.setVisibility(View.GONE);
+            if (isExpanded) {
+                renderTimeline();
             }
-
-            // Renderizar contenido ANTES de mostrar el layout expandible para asegurar anclaje
-            renderTimeline(plan, listener, guard);
             expandableLayout.setVisibility(isExpanded ? View.VISIBLE : View.GONE);
 
             dayHeader.setOnClickListener(v -> {
@@ -286,81 +265,279 @@ public class DayAdapter extends ListAdapter<DayPlan, RecyclerView.ViewHolder> {
             });
         }
 
-        private void addImportantCircle(String colorName) {
-            View circle = new View(itemView.getContext());
-            int size = (int) (14 * itemView.getResources().getDisplayMetrics().density); 
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(size, size);
-            params.setMargins((int) (4 * itemView.getResources().getDisplayMetrics().density), 0, 0, 0);
-            circle.setLayoutParams(params);
-            circle.setBackgroundResource(R.drawable.bg_circle);
-            int color = getImportantColor(colorName, itemView);
-            circle.setBackgroundTintList(ColorStateList.valueOf(color));
-            importantIndicatorsContainer.addView(circle);
+        void stopInternalScroll() {
+            hoverHandler.removeCallbacksAndMessages(null);
+            scrollHandler.removeCallbacksAndMessages(null);
+            expansionHandler.removeCallbacksAndMessages(null);
+            if (expansionAnimator != null) {
+                expansionAnimator.cancel();
+            }
+            internalScrollRunnable = null;
+            expansionRunnable = null;
+            internalScrollSpeed = 0;
+            edgeStartTime = 0;
         }
 
-        private void renderTimeline(DayPlan plan, OnDayPlanInteractionListener listener, ClickGuard guard) {
-            timelineContainer.removeAllViews();
-            chipGroupAllDay.removeAllViews();
+        private void checkExpansion(float yInWrapper) {
+            float density = itemView.getResources().getDisplayMetrics().density;
+            int threshold = (int) (40 * density);
+            float step = 2.0f; // 2 horas
+            
+            boolean needsExpansionDown = yInWrapper > timelineWrapper.getHeight() - threshold;
+            boolean needsExpansionUp = yInWrapper < threshold;
 
-            List<Task> timedTasks = new ArrayList<>();
-            int minHourFound = 24;
-            int maxHourFound = 0;
-            boolean hasAnyTask = false;
-
-            for (Task task : plan.getTasks()) {
-                hasAnyTask = true;
-                if (task.isHasTimeBlock() && task.getStartTime() != null && task.getEndTime() != null) {
-                    timedTasks.add(task);
-                    minHourFound = Math.min(minHourFound, task.getStartTime().getHour());
-                    maxHourFound = Math.max(maxHourFound, task.getEndTime().getHour());
-                } else {
-                    addAllDayChip(task, listener, guard);
+            if (needsExpansionDown || needsExpansionUp) {
+                if (edgeStartTime == 0) {
+                    edgeStartTime = System.currentTimeMillis();
                 }
-            }
+                
+                if (System.currentTimeMillis() - edgeStartTime >= SCROLL_DWELL_TIME) {
+                    if (expansionAnimator == null || !expansionAnimator.isRunning()) {
+                        final boolean isUp = needsExpansionUp;
+                        
+                        // Verificar si es posible expandir antes de iniciar
+                        if (isUp && currentDynamicStart <= 0) return;
+                        if (!isUp && currentDynamicEnd >= 24) return;
 
-            if (!hasAnyTask) {
-                textNoActivities.setVisibility(View.VISIBLE);
-                textNoActivities.setText("Ninguna Actividad Para el Dia " + plan.getDayDisplayName());
-                if (timelineWrapper != null) timelineWrapper.setVisibility(View.GONE);
-                layoutTimeline.setVisibility(View.GONE); 
-            } else {
-                textNoActivities.setVisibility(View.GONE);
-                if (timedTasks.isEmpty()) {
-                    if (timelineWrapper != null) timelineWrapper.setVisibility(View.GONE);
-                    layoutTimeline.setVisibility(View.GONE);
-                } else {
-                    layoutTimeline.setVisibility(View.VISIBLE);
-                    if (timelineWrapper != null) timelineWrapper.setVisibility(View.VISIBLE);
-                    int startHour = Math.max(0, minHourFound - 1);
-                    int endHour = Math.min(24, maxHourFound + 2);
-                    timelineBackground.setTimeRange(startHour, endHour);
-                    // Pasar la fecha para el indicador de ahora
-                    timelineBackground.setDate(plan.getDate());
-                    for (Task task : timedTasks) {
-                        addTimelineBlock(task, startHour, listener, guard);
+                        expansionAnimator = ValueAnimator.ofFloat(0, step);
+                        expansionAnimator.setDuration(300);
+                        expansionAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                            private float lastValue = 0;
+
+                            @Override
+                            public void onAnimationUpdate(ValueAnimator animation) {
+                                float currentValue = (float) animation.getAnimatedValue();
+                                float incrementalStep = currentValue - lastValue;
+                                lastValue = currentValue;
+
+                                float startDelta = 0;
+                                if (isUp) {
+                                    float oldStart = currentDynamicStart;
+                                    currentDynamicStart = Math.max(0f, currentDynamicStart - incrementalStep);
+                                    startDelta = oldStart - currentDynamicStart;
+                                } else {
+                                    currentDynamicEnd = Math.min(24f, currentDynamicEnd + incrementalStep);
+                                }
+
+                                // Validación de Límites: Asegurar que start < end por al menos 3 horas
+                                if (currentDynamicEnd - currentDynamicStart < 3.0f) {
+                                    if (!isUp) {
+                                        currentDynamicStart = Math.max(0f, currentDynamicEnd - 3.0f);
+                                    } else {
+                                        currentDynamicEnd = Math.min(24f, currentDynamicStart + 3.0f);
+                                    }
+                                }
+
+                                updateTimelineRange(startDelta);
+                            }
+                        });
+                        expansionAnimator.start();
                     }
                 }
+            } else {
+                edgeStartTime = 0;
             }
         }
 
-        private void addTimelineBlock(Task task, int startHour, OnDayPlanInteractionListener listener, ClickGuard guard) {
+        private void updateTimelineRange(float startDelta) {
+            if (currentPlan == null) return;
+            timelineBackground.setTimeRange(currentDynamicStart, currentDynamicEnd);
+            
+            int hourHeightPx = TimelineMapper.dpToPx(TimelineMapper.HOUR_HEIGHT_DP, itemView.getContext());
+            int contentHeight = (int)((currentDynamicEnd - currentDynamicStart) * hourHeightPx);
+
+            // 3. Actualización de Altura Inmediata
+            ViewGroup.LayoutParams wrapperParams = timelineWrapper.getLayoutParams();
+            wrapperParams.height = contentHeight;
+            timelineWrapper.setLayoutParams(wrapperParams);
+
+            ViewGroup.LayoutParams scrollParams = layoutTimeline.getLayoutParams();
+            scrollParams.height = contentHeight;
+            layoutTimeline.setLayoutParams(scrollParams);
+            
+            // Recalcular posiciones de las tareas existentes para el nuevo startHour
+            for (int i = 0; i < timelineContainer.getChildCount(); i++) {
+                View child = timelineContainer.getChildAt(i);
+                if (child.getTag() instanceof Task) {
+                    Task task = (Task) child.getTag();
+                    int topMargin = TimelineMapper.getTopMarginPx(task.getStartTime(), currentDynamicStart, itemView.getContext());
+                    ConstraintLayout.LayoutParams lp = (ConstraintLayout.LayoutParams) child.getLayoutParams();
+                    lp.topMargin = topMargin;
+                    child.setLayoutParams(lp);
+                }
+            }
+
+            // 4. Anclaje Visual: Si expandimos hacia arriba, compensamos con el scroll del RecyclerView
+            if (startDelta > 0) {
+                RecyclerView rv = findParentRecyclerView(itemView);
+                if (rv != null) {
+                    rv.scrollBy(0, (int) (startDelta * hourHeightPx));
+                }
+            }
+            
+            // Forzar actualización del Ghost para que siga al dedo tras el cambio de escala
+            if (timelineBackground.isShown()) {
+                int[] tLoc = new int[2];
+                timelineBackground.getLocationOnScreen(tLoc);
+                float relY = lastDragScreenY - tLoc[1];
+                timelineBackground.handleExternalDrag(relY, (LocalTime) null);
+            }
+        }
+
+        private RecyclerView findParentRecyclerView(View view) {
+            android.view.ViewParent p = view.getParent();
+            while (p != null) {
+                if (p instanceof RecyclerView) return (RecyclerView) p;
+                p = p.getParent();
+            }
+            return null;
+        }
+
+
+        private void handleManualDrop(DragEvent event, LocalTime targetTime, LocalDate date, OnDayPlanInteractionListener listener) {
+            android.content.ClipData clipData = event.getClipData();
+            if (clipData != null && clipData.getItemCount() > 0) {
+                try {
+                    String rawInfo = clipData.getItemAt(0).getText().toString();
+                    String[] parts = rawInfo.split("\\|");
+                    Long taskId = Long.parseLong(parts[0]);
+                    
+                    LocalTime finalTime = targetTime;
+                    // Punto 1: Drop en Día Vacío (mantener hora original)
+                    if (finalTime == null && parts.length > 2) {
+                        try {
+                            finalTime = LocalTime.parse(parts[2]);
+                        } catch (Exception ignored) {}
+                    }
+                    if (finalTime == null) finalTime = LocalTime.of(9, 0);
+
+                    // Punto 2: Disparar refresco (asegurar expansión para que renderTimeline actúe)
+                    if (currentPlan != null && !currentPlan.isExpanded()) {
+                        listener.onToggleExpansion(date);
+                    }
+
+                    listener.onTaskDropped(taskId, finalTime, date);
+
+                    dayHeader.animate().alpha(0.5f).setDuration(100).withEndAction(() -> 
+                        dayHeader.animate().alpha(1.0f).setDuration(100).start()
+                    ).start();
+                } catch (Exception ignored) {}
+            }
+        }
+
+        private void renderTimeline() {
+            DayPlan plan = currentPlan;
+            OnDayPlanInteractionListener listener = currentListener;
+            ClickGuard guard = currentGuard;
+            if (plan == null) return;
+
+            try {
+                timelineContainer.removeAllViews();
+                chipGroupAllDay.removeAllViews();
+
+                List<Task> timedTasks = new ArrayList<>();
+                for (Task task : plan.getTasks()) {
+                    if (task.isHasTimeBlock() && task.getStartTime() != null && task.getEndTime() != null) {
+                        timedTasks.add(task);
+                    } else {
+                        addAllDayChip(task, listener, guard);
+                    }
+                }
+
+                boolean hasTimedTasks = !timedTasks.isEmpty();
+                layoutTimeline.setVisibility(hasTimedTasks ? View.VISIBLE : View.GONE);
+
+                boolean isDayEmpty = plan.getTasks().isEmpty();
+                textNoActivities.setVisibility(isDayEmpty ? View.VISIBLE : View.GONE);
+                if (isDayEmpty) {
+                    textNoActivities.setText("Ninguna Actividad Para el Dia " + plan.getDayDisplayName());
+                }
+
+                if (hasTimedTasks) {
+                    LocalTime earliestTime = null;
+                    LocalTime latestTime = null;
+                    for (Task task : timedTasks) {
+                        LocalTime start = task.getStartTime();
+                        LocalTime end = task.getEndTime();
+                        if (earliestTime == null || start.isBefore(earliestTime)) earliestTime = start;
+                        if (latestTime == null) {
+                            latestTime = end;
+                        } else {
+                            if (end.equals(LocalTime.MIDNIGHT)) latestTime = LocalTime.MIDNIGHT;
+                            else if (!latestTime.equals(LocalTime.MIDNIGHT) && end.isAfter(latestTime)) latestTime = end;
+                        }
+                    }
+
+                    // 1. Cálculo del Rango Dinámico (±1:30h = ±90 min)
+                    LocalTime startLimit = earliestTime.minusMinutes(90);
+                    LocalTime endLimit = latestTime.plusMinutes(90);
+
+                    // Clamp estricto entre 00 y 24
+                    float dynamicStart;
+                    if (earliestTime.getHour() < 2 || startLimit.isAfter(earliestTime)) {
+                        dynamicStart = 0f;
+                    } else {
+                        dynamicStart = (float)startLimit.getHour();
+                    }
+
+                    float dynamicEnd;
+                    if (latestTime.equals(LocalTime.MIDNIGHT) || endLimit.isBefore(latestTime) || endLimit.equals(LocalTime.MIDNIGHT) || latestTime.getHour() >= 22) {
+                        dynamicEnd = 24f;
+                    } else {
+                        dynamicEnd = (float)Math.min(24, endLimit.getHour() + (endLimit.getMinute() > 0 ? 1 : 0));
+                    }
+
+                    // Límite Mínimo: 3 horas de visualización
+                    if (dynamicEnd - dynamicStart < 3) {
+                        if (dynamicStart > 0) dynamicStart = Math.max(0f, dynamicEnd - 3);
+                        else dynamicEnd = Math.min(24f, dynamicStart + 3);
+                    }
+
+                    // 2. Configuración de la Vista con el rango dinámico ANTES de añadir bloques
+                    this.currentDynamicStart = dynamicStart;
+                    this.currentDynamicEnd = dynamicEnd;
+                    
+                    timelineBackground.setTimeRange(currentDynamicStart, currentDynamicEnd);
+                    timelineBackground.setDate(plan.getDate());
+                    
+                    for (Task task : timedTasks) {
+                        addTimelineBlock(task, currentDynamicStart, listener, guard);
+                    }
+
+                    // 1. El contenedor interno (wrapper) SIEMPRE debe tener la altura total de las horas
+                    int hourHeightPx = TimelineMapper.dpToPx(TimelineMapper.HOUR_HEIGHT_DP, itemView.getContext());
+                    int contentHeight = (int) ((currentDynamicEnd - currentDynamicStart) * hourHeightPx);
+
+                    ViewGroup.LayoutParams wrapperParams = timelineWrapper.getLayoutParams();
+                    wrapperParams.height = contentHeight;
+                    timelineWrapper.setLayoutParams(wrapperParams);
+
+                    // 2. El ScrollView (layoutTimeline) también tiene su altura real para que el día crezca físicamente
+                    layoutTimeline.setFillViewport(true);
+                    layoutTimeline.setNestedScrollingEnabled(false);
+                    ViewGroup.LayoutParams scrollParams = layoutTimeline.getLayoutParams();
+                    scrollParams.height = contentHeight;
+                    layoutTimeline.setLayoutParams(scrollParams);
+                }
+            } catch (Exception e) {
+                Log.e("DayViewHolder", "Error rendering timeline", e);
+            }
+        }
+
+        private void addTimelineBlock(Task task, float startHour, OnDayPlanInteractionListener listener, ClickGuard guard) {
             MaterialCardView card = (MaterialCardView) LayoutInflater.from(itemView.getContext()).inflate(R.layout.item_timeline_block, timelineContainer, false);
             TextView title = card.findViewById(R.id.textTaskTitle);
             TextView time = card.findViewById(R.id.textTaskTime);
             CheckBox check = card.findViewById(R.id.checkCompleted);
             View indicator = card.findViewById(R.id.priorityIndicator);
-            View dragHandle = card.findViewById(R.id.imgDragHandle);
 
             title.setText(task.getTitle());
-            time.setText(String.format("%s - %s", task.getStartTime().format(timeFormatter), task.getEndTime().format(timeFormatter)));
-            
-            // Ocultar el icono de drag handle ya que ahora se usará long press
-            if (dragHandle != null) {
-                dragHandle.setVisibility(View.GONE);
-            }
+            time.setText(String.format("%s - %s", 
+                    task.getStartTime().format(timeFormatter), 
+                    task.getEndTime().equals(LocalTime.MIDNIGHT) ? "00:00" : task.getEndTime().format(timeFormatter)));
 
             card.setOnTouchListener((v, event) -> {
-                if (event.getAction() == android.view.MotionEvent.ACTION_DOWN) {
+                if (event.getAction() == MotionEvent.ACTION_DOWN) {
                     lastTouchX = event.getX();
                     lastTouchY = event.getY();
                 }
@@ -369,67 +546,58 @@ public class DayAdapter extends ListAdapter<DayPlan, RecyclerView.ViewHolder> {
 
             card.setOnLongClickListener(v -> {
                 v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-                
                 long durationMinutes = java.time.Duration.between(task.getStartTime(), task.getEndTime()).toMinutes();
-                String dragInfoStr = task.id + "|" + durationMinutes;
+                String dragInfoStr = task.id + "|" + durationMinutes + "|" + task.getStartTime().toString() + "|" + lastTouchY;
                 android.content.ClipData data = android.content.ClipData.newPlainText("task_drag_data", dragInfoStr);
 
-                // Sombra personalizada que emana del dedo
-                android.view.View.DragShadowBuilder shadowBuilder = new android.view.View.DragShadowBuilder(card) {
+                View.DragShadowBuilder shadowBuilder = new View.DragShadowBuilder(card) {
+                    @Override
+                    public void onProvideShadowMetrics(android.graphics.Point size, android.graphics.Point touchPoint) {
+                        int shadowPadding = (int) (24 * itemView.getResources().getDisplayMetrics().density);
+                        size.set(card.getWidth() + shadowPadding * 2, card.getHeight() + shadowPadding * 2);
+                        touchPoint.set((int) lastTouchX + shadowPadding, (int) lastTouchY + shadowPadding);
+                    }
+
                     @Override
                     public void onDrawShadow(Canvas canvas) {
-                        super.onDrawShadow(canvas);
+                        int shadowPadding = (int) (24 * itemView.getResources().getDisplayMetrics().density);
+                        float density = itemView.getResources().getDisplayMetrics().density;
+                        
+                        // Sombra uniforme y sutil que envuelve toda la tarjeta
                         Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-                        RadialGradient gradient = new RadialGradient(
-                            lastTouchX, lastTouchY, 
-                            Math.max(card.getWidth(), card.getHeight()) * 1.2f,
-                            new int[]{0x66000000, 0x00000000},
-                            null, Shader.TileMode.CLAMP
-                        );
-                        shadowPaint.setShader(gradient);
-                        canvas.drawRoundRect(0, 0, card.getWidth(), card.getHeight(), 
-                            card.getRadius(), card.getRadius(), shadowPaint);
+                        shadowPaint.setColor(0x33000000); // Sutil (20% opacidad)
+                        float spread = 4 * density; 
+                        android.graphics.RectF rect = new android.graphics.RectF(
+                                shadowPadding - spread, 
+                                shadowPadding - spread,
+                                canvas.getWidth() - shadowPadding + spread, 
+                                canvas.getHeight() - shadowPadding + spread);
+                        canvas.drawRoundRect(rect, card.getRadius() + spread, card.getRadius() + spread, shadowPaint);
+                        
+                        canvas.translate(shadowPadding, shadowPadding);
+                        super.onDrawShadow(canvas);
                     }
                 };
-                
-                long[] localData = new long[]{task.id, durationMinutes, (long) lastTouchY};
-                card.startDragAndDrop(data, shadowBuilder, localData, 0);
+                card.startDragAndDrop(data, shadowBuilder, new long[]{task.id, durationMinutes, (long) lastTouchY}, 0);
                 return true;
             });
 
-            boolean isDarkMode = (itemView.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-            int emptyDayColor = isDarkMode ? 0xFF1C1A24 : Color.WHITE;
-            card.setCardBackgroundColor(ColorStateList.valueOf(emptyDayColor));
-            
-            int strokeColor = isDarkMode ? 0xFF666666 : 0xFFCCCCCC;
-            card.setStrokeColor(ColorStateList.valueOf(strokeColor));
-            card.setStrokeWidth((int) (1.5f * itemView.getResources().getDisplayMetrics().density));
+            // Configuración Visual Limpia
+            TypedValue typedValue = new TypedValue();
+            itemView.getContext().getTheme().resolveAttribute(com.google.android.material.R.attr.colorSurface, typedValue, true);
+            card.setCardBackgroundColor(ColorStateList.valueOf(typedValue.data));
+            card.setStrokeWidth(0); 
 
-            if (task.isImportant()) {
-                int color = getImportantColor(task.getImportantColor(), itemView);
-                indicator.setBackgroundColor(color);
-                title.setTextColor(isDarkMode ? Color.WHITE : Color.BLACK);
-                time.setTextColor(isDarkMode ? 0xFFCAC4D0 : 0xFF666666);
-                card.setStrokeColor(ColorStateList.valueOf(color));
-                card.setStrokeWidth((int) (2.5f * itemView.getResources().getDisplayMetrics().density));
-            } else {
-                applyPriorityStyle(indicator, task);
-                if (isDarkMode) {
-                    title.setTextColor(Color.WHITE);
-                    time.setTextColor(0xFFCAC4D0);
-                    check.setButtonTintList(ColorStateList.valueOf(Color.WHITE));
-                } else {
-                    title.setTextColor(Color.BLACK);
-                    time.setTextColor(0xFF666666);
-                    check.setButtonTintList(null);
-                }
-            }
+            // 3. Diseño de Tarjeta: PriorityIndicator de 6dp y ocultar elementos solapados
+            ViewGroup.LayoutParams indicatorParams = indicator.getLayoutParams();
+            indicatorParams.width = TimelineMapper.dpToPx(6, itemView.getContext());
+            indicator.setLayoutParams(indicatorParams);
 
-            if (task.getPriority() == null) { 
-                check.setVisibility(View.GONE);
-            } else {
+            applyPriorityStyle(indicator, null, task);
+
+            // 1. Checkbox: Visible solo para tareas con prioridad (Eventos = GONE)
+            if (task.getPriority() != null) {
                 check.setVisibility(View.VISIBLE);
-                check.setOnCheckedChangeListener(null);
                 check.setChecked(task.isCompletada());
                 applyTaskVisualState(title, card, task.isCompletada());
                 check.setOnClickListener(v -> {
@@ -437,15 +605,32 @@ public class DayAdapter extends ListAdapter<DayPlan, RecyclerView.ViewHolder> {
                     applyTaskVisualState(title, card, isChecked);
                     listener.onTaskStatusChanged(task, isChecked);
                 });
+            } else {
+                check.setVisibility(View.GONE);
+                // Para eventos, ocultamos el checkbox pero mantenemos el estilo visual si están completados
+                applyTaskVisualState(title, card, false);
+                
+                if (task.isImportant()) {
+                    int importantColor = getImportantColor(task.getImportantColor(), itemView);
+                    card.setStrokeColor(ColorStateList.valueOf(importantColor));
+                    card.setStrokeWidth(TimelineMapper.dpToPx(6, itemView.getContext()));
+                }
             }
 
-            ConstraintLayout.LayoutParams lp = new ConstraintLayout.LayoutParams(0, 0);
-            lp.startToStart = R.id.timelineContainer;
-            lp.endToEnd = R.id.timelineContainer;
-            lp.topToTop = R.id.timelineContainer;
-            lp.topMargin = TimelineMapper.getTopMarginPx(task.getStartTime(), startHour, itemView.getContext());
-            lp.height = TimelineMapper.getHeightPx(task.getStartTime(), task.getEndTime(), itemView.getContext());
+            int topMargin = TimelineMapper.getTopMarginPx(task.getStartTime(), startHour, itemView.getContext());
+            int height = TimelineMapper.getHeightPx(task.getStartTime(), task.getEndTime(), itemView.getContext());
+
+            ConstraintLayout.LayoutParams lp = new ConstraintLayout.LayoutParams(
+                    ConstraintLayout.LayoutParams.MATCH_CONSTRAINT,
+                    height
+            );
+            lp.startToStart = ConstraintLayout.LayoutParams.PARENT_ID;
+            lp.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID;
+            lp.topToTop = ConstraintLayout.LayoutParams.PARENT_ID;
+            lp.setMargins(0, topMargin, 0, 0);
+
             card.setLayoutParams(lp);
+            card.setTag(task);
             timelineContainer.addView(card);
             card.setOnClickListener(v -> { if (guard.canClick()) listener.onTaskEdit(task); });
         }
@@ -453,44 +638,51 @@ public class DayAdapter extends ListAdapter<DayPlan, RecyclerView.ViewHolder> {
         private void addAllDayChip(Task task, OnDayPlanInteractionListener listener, ClickGuard guard) {
             Chip chip = new Chip(itemView.getContext());
             chip.setText(task.getTitle());
-            chip.setCheckable(false);
             boolean isDarkMode = (itemView.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-            if (task.isImportant()) {
-                int color = getImportantColor(task.getImportantColor(), itemView);
+            
+            if (task.getPriority() != null) {
+                int color = getPriorityColor(task.getPriority(), itemView);
+                
+                // Solid background with priority color
                 chip.setChipBackgroundColor(ColorStateList.valueOf(color));
-                float[] hsv = new float[3];
-                Color.colorToHSV(color, hsv);
-                hsv[2] *= 0.7f; 
-                int darkColor = Color.HSVToColor(hsv);
-                chip.setChipStrokeColor(ColorStateList.valueOf(darkColor));
-                chip.setChipStrokeWidth(3f);
-                chip.setTextColor(androidx.core.graphics.ColorUtils.calculateLuminance(color) > 0.5 ? Color.BLACK : Color.WHITE);
+                
+                // White or Black text based on theme for contrast
+                chip.setTextColor(ColorStateList.valueOf(isDarkMode ? Color.WHITE : Color.BLACK));
+                
+                // No border
+                chip.setChipStrokeWidth(0f);
+
+                if (task.isCompletada()) {
+                    chip.setPaintFlags(chip.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
+                    chip.setAlpha(0.6f);
+                }
             } else {
-                chip.setChipStrokeWidth(1f);
-                chip.setChipStrokeColor(ColorStateList.valueOf(isDarkMode ? 0xFF333333 : 0xFFE0E0E0));
-                if (task.getPriority() == null) {
-                    int emptyDayColor = isDarkMode ? 0xFF1C1A24 : Color.WHITE;
-                    chip.setChipBackgroundColor(ColorStateList.valueOf(emptyDayColor));
-                    chip.setTextColor(isDarkMode ? Color.WHITE : Color.BLACK);
+                chip.setChipBackgroundColor(ColorStateList.valueOf(isDarkMode ? 0xFF1C1A24 : Color.WHITE));
+                chip.setTextColor(isDarkMode ? Color.WHITE : Color.BLACK);
+                if (task.isImportant()) {
+                    int importantColor = getImportantColor(task.getImportantColor(), itemView);
+                    chip.setChipStrokeColor(ColorStateList.valueOf(importantColor));
+                    chip.setChipStrokeWidth(itemView.getResources().getDisplayMetrics().density * 4f);
                 } else {
-                    int color = getPriorityColor(task.getPriority(), itemView);
-                    chip.setChipBackgroundColor(ColorStateList.valueOf(color));
-                    chip.setTextColor(Color.WHITE);
-                    if (task.isCompletada()) {
-                        chip.setPaintFlags(chip.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
-                        chip.setAlpha(0.6f);
-                    }
+                    chip.setChipStrokeWidth(0f);
                 }
             }
             chip.setOnClickListener(v -> { if (guard.canClick()) listener.onTaskEdit(task); });
             chipGroupAllDay.addView(chip);
         }
 
-        private void applyPriorityStyle(View indicator, Task task) {
+        private void applyPriorityStyle(View indicator, TextView label, Task task) {
+            if (label != null) label.setVisibility(View.GONE);
+            
             if (task.getPriority() == null) {
-                indicator.setBackgroundColor(0xFFE0E0E0);
+                if (task.isImportant()) {
+                    indicator.setBackgroundColor(getImportantColor(task.getImportantColor(), itemView));
+                } else {
+                    indicator.setBackgroundColor(0xFFE0E0E0);
+                }
             } else {
-                indicator.setBackgroundColor(getPriorityColor(task.getPriority(), itemView));
+                int color = getPriorityColor(task.getPriority(), itemView);
+                indicator.setBackgroundColor(color);
             }
         }
 
@@ -507,15 +699,31 @@ public class DayAdapter extends ListAdapter<DayPlan, RecyclerView.ViewHolder> {
         private int getPriorityColor(Priority priority, View view) {
             int colorRes;
             switch (priority) {
-                case HIGH: colorRes = R.color.priority_high; break;
-                case MEDIUM: colorRes = R.color.priority_medium; break;
-                default: colorRes = R.color.priority_low; break;
+                case HIGH: colorRes = R.color.occupancy_very_high; break;
+                case MEDIUM: colorRes = R.color.occupancy_high; break;
+                default: colorRes = R.color.occupancy_low; break;
             }
             return ContextCompat.getColor(view.getContext(), colorRes);
         }
 
+
+        private int getDensityColor(HeatmapService.DensityLevel level) {
+            int colorRes;
+            switch (level) {
+                case BAJA: colorRes = R.color.priority_low; break;
+                case MEDIA: colorRes = R.color.priority_medium; break;
+                case ALTA: 
+                case MUY_ALTA: colorRes = R.color.priority_high; break;
+                case NULA:
+                default: 
+                    boolean isDarkMode = (itemView.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+                    return isDarkMode ? 0xFF1C1A24 : Color.WHITE;
+            }
+            return ContextCompat.getColor(itemView.getContext(), colorRes);
+        }
+
         private int getImportantColor(String colorName, View view) {
-            if (colorName == null) return 0xFFBFA8E6;
+            if (colorName == null) return ContextCompat.getColor(view.getContext(), R.color.priority_high);
             switch (colorName) {
                 case "lavender": return ContextCompat.getColor(view.getContext(), R.color.cat_lavender);
                 case "blue": return ContextCompat.getColor(view.getContext(), R.color.cat_blue);
@@ -526,23 +734,8 @@ public class DayAdapter extends ListAdapter<DayPlan, RecyclerView.ViewHolder> {
                 case "orange": return ContextCompat.getColor(view.getContext(), R.color.cat_orange);
                 case "pink": return ContextCompat.getColor(view.getContext(), R.color.cat_pink);
                 case "rose": return ContextCompat.getColor(view.getContext(), R.color.cat_rose);
-                default: return 0xFFBFA8E6;
+                default: return ContextCompat.getColor(view.getContext(), R.color.priority_high);
             }
-        }
-
-        private int getDensityColor(HeatmapService.DensityLevel level) {
-            int colorRes;
-            switch (level) {
-                case BAJA: colorRes = R.color.priority_low; break;
-                case MEDIA: colorRes = R.color.priority_medium; break;
-                case ALTA: colorRes = R.color.priority_high; break;
-                case NULA:
-                default: 
-                    boolean isDarkMode = (itemView.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-                    if (isDarkMode) return 0xFF1C1A24; 
-                    return Color.WHITE;
-            }
-            return ContextCompat.getColor(itemView.getContext(), colorRes);
         }
     }
 
@@ -551,14 +744,13 @@ public class DayAdapter extends ListAdapter<DayPlan, RecyclerView.ViewHolder> {
         public boolean areItemsTheSame(@NonNull DayPlan oldItem, @NonNull DayPlan newItem) {
             return Objects.equals(oldItem.getDate(), newItem.getDate());
         }
-
         @Override
         public boolean areContentsTheSame(@NonNull DayPlan oldItem, @NonNull DayPlan newItem) {
             return oldItem.equals(newItem);
         }
     }
 
-    private interface ClickGuard {
+    public interface ClickGuard {
         boolean canClick();
     }
 }

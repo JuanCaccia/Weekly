@@ -51,88 +51,97 @@ public class DailyBriefingWorker extends Worker {
     @NonNull
     @Override
     public Result doWork() {
-        LocalDate today = LocalDate.now();
-        LocalDate startRange = today.minusYears(1); // Ampliamos para capturar todos los pendientes antiguos
-        LocalDate endRange = today.plusWeeks(2);    // 2 semanas adelante para "Próximamente"
+        try {
+            LocalDate today = LocalDate.now();
+            LocalDate startRange = today.minusYears(1); // Ampliamos para capturar todos los pendientes antiguos
+            LocalDate endRange = today.plusWeeks(2);    // 2 semanas adelante para "Próximamente"
 
-        // Obtener actividades
-        List<Task> allTasksInRange = repository.findTasksBetweenDates(startRange, endRange);
+            // Obtener actividades
+            List<Task> allTasksInRange = repository.findTasksBetweenDates(startRange, endRange);
 
-        // 1. Filtrar actividades de hoy
-        List<Task> activitiesToday = allTasksInRange.stream()
-                .filter(t -> t.getDeadline() != null && t.getDeadline().toLocalDate().equals(today))
-                .filter(t -> !t.isCompletada())
-                .collect(Collectors.toList());
+            // 1. Filtrar actividades de hoy
+            List<Task> activitiesToday = allTasksInRange.stream()
+                    .filter(t -> t.getDeadline() != null && t.getDeadline().toLocalDate().equals(today))
+                    .filter(t -> !t.isCompletada())
+                    .collect(Collectors.toList());
 
-        // 2. Tareas pendientes (solo TAREAS, no eventos, de días anteriores)
-        List<Task> pendingTasks = allTasksInRange.stream()
-                .filter(t -> t.getDeadline() != null && t.getDeadline().toLocalDate().isBefore(today))
-                .filter(t -> !t.isCompletada() && !t.isEvent())
-                .collect(Collectors.toList());
+            // 2. Tareas pendientes (solo TAREAS, no eventos, de días anteriores)
+            List<Task> pendingTasks = allTasksInRange.stream()
+                    .filter(t -> t.getDeadline() != null && t.getDeadline().toLocalDate().isBefore(today))
+                    .filter(t -> !t.isCompletada() && !t.isEvent())
+                    .collect(Collectors.toList());
 
-        // 3. Actividades futuras (mañana hasta 2 semanas, solo eventos o tareas importantes)
-        List<Task> upcomingActivities = allTasksInRange.stream()
-                .filter(t -> t.getDeadline() != null && t.getDeadline().toLocalDate().isAfter(today))
-                .filter(t -> !t.isCompletada())
-                .filter(t -> t.isEvent() || t.isImportant())
-                .collect(Collectors.toList());
+            // 3. Actividades futuras (mañana hasta 2 semanas, solo eventos o tareas importantes)
+            List<Task> upcomingActivities = allTasksInRange.stream()
+                    .filter(t -> t.getDeadline() != null && t.getDeadline().toLocalDate().isAfter(today))
+                    .filter(t -> !t.isCompletada())
+                    .filter(t -> t.isEvent() || t.isImportant())
+                    .collect(Collectors.toList());
 
-        if (activitiesToday.isEmpty() && pendingTasks.isEmpty() && upcomingActivities.isEmpty()) {
-            return Result.success();
-        }
+            if (activitiesToday.isEmpty() && pendingTasks.isEmpty() && upcomingActivities.isEmpty()) {
+                showNotification("¡Día libre!", "No tienes actividades programadas para hoy.");
+                return Result.success();
+            }
 
-        // 4. Resumen para la vista contraída
-        long eventsToday = activitiesToday.stream().filter(Task::isEvent).count();
-        long tasksCountToday = activitiesToday.size() - eventsToday;
-        
-        String summary;
-        if (eventsToday > 0 && tasksCountToday > 0) {
-            summary = String.format("Hoy: %d tareas y %d eventos", tasksCountToday, eventsToday);
-        } else if (eventsToday > 0) {
-            summary = String.format("Hoy: %d eventos", eventsToday);
-        } else if (tasksCountToday > 0) {
-            summary = String.format("Hoy: %d tareas", tasksCountToday);
-        } else {
-            summary = "No hay actividades para hoy, pero revisa tus pendientes";
-        }
+            // 4. Resumen para la vista contraída
+            long eventsToday = activitiesToday.stream().filter(Task::isEvent).count();
+            long tasksCountToday = activitiesToday.size() - eventsToday;
 
-        // 5. Detalle para la vista expandida
-        StringBuilder detail = new StringBuilder();
-        
-        if (!activitiesToday.isEmpty()) {
-            detail.append("Para hoy:\n");
-            for (Task task : activitiesToday) {
-                detail.append("- ");
-                if (task.isHasTimeBlock() && task.getStartTime() != null) {
-                    detail.append("[").append(task.getStartTime().format(timeFormatter)).append("] ");
+            String summary;
+            if (eventsToday > 0 && tasksCountToday > 0) {
+                summary = String.format("Hoy: %d tareas y %d eventos", tasksCountToday, eventsToday);
+            } else if (eventsToday > 0) {
+                summary = String.format("Hoy: %d eventos", eventsToday);
+            } else if (tasksCountToday > 0) {
+                summary = String.format("Hoy: %d tareas", tasksCountToday);
+            } else {
+                summary = "No hay actividades para hoy, pero revisa tus pendientes";
+            }
+
+            // 5. Detalle para la vista expandida
+            StringBuilder detail = new StringBuilder();
+
+            if (!activitiesToday.isEmpty()) {
+                detail.append("Para hoy:\n");
+                for (Task task : activitiesToday) {
+                    detail.append("- ");
+                    if (task.isHasTimeBlock() && task.getStartTime() != null) {
+                        detail.append("[").append(task.getStartTime().format(timeFormatter)).append("] ");
+                    }
+                    detail.append(task.getTitle()).append("\n");
                 }
-                detail.append(task.getTitle()).append("\n");
             }
-        }
 
-        if (!pendingTasks.isEmpty()) {
-            if (detail.length() > 0) detail.append("\n");
-            detail.append("Tareas pendientes:\n");
-            pendingTasks.stream().limit(3).forEach(t -> {
-                detail.append(" • ").append(t.getTitle()).append("\n");
-            });
-            if (pendingTasks.size() > 3) {
-                detail.append(" ... y ").append(pendingTasks.size() - 3).append(" más");
+            if (!pendingTasks.isEmpty()) {
+                if (detail.length() > 0) detail.append("\n");
+                detail.append("Tareas pendientes:\n");
+                pendingTasks.stream().limit(3).forEach(t -> {
+                    detail.append(" • ").append(t.getTitle()).append("\n");
+                });
+                if (pendingTasks.size() > 3) {
+                    detail.append(" ... y ").append(pendingTasks.size() - 3).append(" más");
+                }
             }
+
+            if (!upcomingActivities.isEmpty()) {
+                if (detail.length() > 0) detail.append("\n");
+                detail.append("Próximamente:\n");
+                upcomingActivities.stream().limit(3).forEach(t -> {
+                    String dateStr = t.getDeadline().format(DateTimeFormatter.ofPattern("dd/MM"));
+                    detail.append(" • ").append(t.getTitle()).append(" (").append(dateStr).append(")\n");
+                });
+            }
+
+            showNotification(summary, detail.toString());
+            return Result.success();
+
+        } catch (Exception e) {
+            android.util.Log.e("DailyBriefingWorker", "Error executing daily briefing", e);
+            return Result.failure();
+        } finally {
+            // Reprogramación idempotente para asegurar que el ciclo continúe
+            schedule(getApplicationContext());
         }
-
-        if (!upcomingActivities.isEmpty()) {
-            if (detail.length() > 0) detail.append("\n");
-            detail.append("Próximamente:\n");
-            upcomingActivities.stream().limit(3).forEach(t -> {
-                String dateStr = t.getDeadline().format(DateTimeFormatter.ofPattern("dd/MM"));
-                detail.append(" • ").append(t.getTitle()).append(" (").append(dateStr).append(")\n");
-            });
-        }
-
-        showNotification(summary, detail.toString());
-
-        return Result.success();
     }
 
     private void showNotification(String summary, String bigText) {

@@ -29,7 +29,7 @@ public class Task implements TimeSlot {
     public boolean hasCollision; // Flag visual para colisiones en proyección
     
     public boolean isEvent;
-    public boolean isImportant;
+    public boolean importante;
     public String importantColor;
 
     private List<TaskReminder> reminders = new ArrayList<>();
@@ -80,15 +80,19 @@ public class Task implements TimeSlot {
     public Long getRepeticionId() { return repeticionId; }
     public void setRepeticionId(Long repeticionId) { this.repeticionId = repeticionId; }
 
+    public boolean isImportante() {
+        return importante && isEvent && !titulo.toLowerCase().contains("(div)");
+    }
+
     public boolean isImportant() {
-        return isImportant && isEvent;
+        return isImportante();
     }
 
     public void setImportant(boolean important) {
         if (important && !isEvent) {
-            this.isImportant = false;
+            this.importante = false;
         } else {
-            this.isImportant = important;
+            this.importante = important;
         }
     }
 
@@ -107,7 +111,7 @@ public class Task implements TimeSlot {
     public void setEvent(boolean event) {
         isEvent = event;
         if (!isEvent) {
-            isImportant = false;
+            this.importante = false;
         }
     }
 
@@ -128,7 +132,7 @@ public class Task implements TimeSlot {
                 reprogrammedCount == task.reprogrammedCount &&
                 hasCollision == task.hasCollision &&
                 isEvent == task.isEvent &&
-                isImportant == task.isImportant &&
+                importante == task.importante &&
                 Objects.equals(id, task.id) &&
                 Objects.equals(titulo, task.titulo) &&
                 prioridad == task.prioridad &&
@@ -140,7 +144,7 @@ public class Task implements TimeSlot {
 
     @Override
     public int hashCode() {
-        return Objects.hash(id, titulo, completada, prioridad, horaInicio, horaFin, reprogrammedCount, hasCollision, isEvent, isImportant, importantColor, reminders);
+        return Objects.hash(id, titulo, completada, prioridad, horaInicio, horaFin, reprogrammedCount, hasCollision, isEvent, importante, importantColor, reminders);
     }
     
     public Task copy() {
@@ -162,7 +166,7 @@ public class Task implements TimeSlot {
         task.reprogrammedCount = this.reprogrammedCount;
         task.hasCollision = this.hasCollision;
         task.isEvent = this.isEvent;
-        task.isImportant = this.isImportant;
+        task.importante = this.importante;
         task.importantColor = this.importantColor;
         task.reminders = new ArrayList<>(this.reminders);
         return task;
@@ -190,7 +194,7 @@ public class Task implements TimeSlot {
         projected.hasCollision = false;
         
         projected.isEvent = this.isEvent;
-        projected.isImportant = this.isImportant;
+        projected.importante = this.importante;
         projected.importantColor = this.importantColor;
         projected.reminders = new ArrayList<>(this.reminders);
         

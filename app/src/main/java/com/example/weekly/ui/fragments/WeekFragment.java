@@ -14,6 +14,9 @@ import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import androidx.transition.AutoTransition;
+import androidx.transition.TransitionManager;
+
 import com.example.weekly.R;
 import com.example.weekly.domain.Task;
 import com.example.weekly.ui.adapters.DayAdapter;
@@ -25,6 +28,7 @@ import com.google.android.material.floatingactionbutton.FloatingActionButton;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.TemporalAdjusters;
 import java.util.List;
@@ -32,11 +36,26 @@ import java.util.List;
 import dagger.hilt.android.AndroidEntryPoint;
 
 @AndroidEntryPoint
-public class WeekFragment extends Fragment implements DayAdapter.OnDayPlanInteractionListener {
+public class WeekFragment extends Fragment implements DayAdapter.OnDayPlanInteractionListener, DayAdapter.ClickGuard {
     private MainViewModel viewModel;
     private DayAdapter adapter;
     private RecyclerView rv;
     private static final String DIALOG_TAG = "task_dialog";
+    private long lastClickTime = 0;
+
+    private final Runnable transitionApplier = () -> {
+        if (rv != null) {
+            TransitionManager.beginDelayedTransition(rv, new AutoTransition().setDuration(250));
+        }
+    };
+
+    @Override
+    public boolean canClick() {
+        long now = System.currentTimeMillis();
+        if (now - lastClickTime < 500) return false;
+        lastClickTime = now;
+        return true;
+    }
 
     @Nullable
     @Override
@@ -68,11 +87,25 @@ public class WeekFragment extends Fragment implements DayAdapter.OnDayPlanIntera
     };
 
     /**
-     * Procesa la ubicación del drag para determinar la velocidad del scroll.
-     * Centralizamos esto para poder llamarlo desde el Fragment o desde los hijos.
+     * Procesa la ubicación del drag para coordinar scroll vertical y navegación horizontal.
+     * @return true si se activó el scroll automático global.
      */
-    public void handleDragScroll(float rawY) {
-        if (rv == null) return;
+    @Override
+    public boolean handleDragLocation(float screenX, float screenY) {
+        boolean globalScrollActive = handleDragScroll(screenY);
+        
+        View root = getView();
+        if (root != null) {
+            int[] loc = new int[2];
+            root.getLocationOnScreen(loc);
+            float relativeX = screenX - loc[0];
+            handleHorizontalNav(relativeX, root.getWidth());
+        }
+        return globalScrollActive;
+    }
+
+    private boolean handleDragScroll(float screenY) {
+        if (rv == null) return false;
         
         int[] location = new int[2];
         rv.getLocationOnScreen(location);
@@ -80,17 +113,17 @@ public class WeekFragment extends Fragment implements DayAdapter.OnDayPlanIntera
         int rvHeight = rv.getHeight();
         
         // Coordenada Y relativa al RecyclerView
-        float relativeY = rawY - rvTop;
+        float relativeY = screenY - rvTop;
         
-        int threshold = dpToPx(50); 
+        int threshold = dpToPx(70); // Aumentado para mayor facilidad de activación
         
         int newSpeed = 0;
-        if (relativeY < threshold && relativeY > -dpToPx(100)) {
+        if (relativeY < threshold && relativeY > -dpToPx(150)) {
             float intensity = (threshold - Math.max(0, relativeY)) / (float) threshold;
-            newSpeed = - (int) (intensity * dpToPx(30)) - dpToPx(5);
-        } else if (relativeY > rvHeight - threshold && relativeY < rvHeight + dpToPx(100)) {
+            newSpeed = - (int) (intensity * dpToPx(40)) - dpToPx(8);
+        } else if (relativeY > rvHeight - threshold && relativeY < rvHeight + dpToPx(150)) {
             float intensity = (relativeY - (rvHeight - threshold)) / (float) threshold;
-            newSpeed = (int) (intensity * dpToPx(30)) + dpToPx(5);
+            newSpeed = (int) (intensity * dpToPx(40)) + dpToPx(8);
         }
         
         scrollSpeed = newSpeed;
@@ -99,9 +132,11 @@ public class WeekFragment extends Fragment implements DayAdapter.OnDayPlanIntera
                 isScrolling = true;
                 scrollHandler.post(scrollRunnable);
             }
+            return true;
         } else {
             isScrolling = false;
             scrollHandler.removeCallbacks(scrollRunnable);
+            return false;
         }
     }
 
@@ -146,41 +181,45 @@ public class WeekFragment extends Fragment implements DayAdapter.OnDayPlanIntera
         viewModel = new ViewModelProvider(requireActivity()).get(MainViewModel.class);
 
         rv = view.findViewById(R.id.rvWeekPlan);
-        adapter = new DayAdapter(this);
+        adapter = new DayAdapter(this, this, transitionApplier);
         rv.setLayoutManager(new LinearLayoutManager(getContext()));
         rv.setAdapter(adapter);
 
         // Detector de scroll en el contenedor raíz
         view.setOnDragListener((v, event) -> {
-            if (event.getAction() == android.view.DragEvent.ACTION_DRAG_LOCATION) {
-                int[] loc = new int[2];
-                v.getLocationOnScreen(loc);
-                handleDragScroll(loc[1] + event.getY());
-                handleHorizontalNav(event.getX(), v.getWidth());
-            } else if (event.getAction() == android.view.DragEvent.ACTION_DRAG_ENDED || 
-                       event.getAction() == android.view.DragEvent.ACTION_DROP) {
-                scrollSpeed = 0;
-                isScrolling = false;
-                scrollHandler.removeCallbacks(scrollRunnable);
-                cancelHorizontalNav();
+            switch (event.getAction()) {
+                case android.view.DragEvent.ACTION_DRAG_STARTED:
+                    return true;
+                case android.view.DragEvent.ACTION_DRAG_LOCATION:
+                    int[] loc = new int[2];
+                    v.getLocationOnScreen(loc);
+                    handleDragLocation(loc[0] + event.getX(), loc[1] + event.getY());
+                    return true;
+                case android.view.DragEvent.ACTION_DRAG_ENDED:
+                case android.view.DragEvent.ACTION_DROP:
+                    scrollSpeed = 0;
+                    isScrolling = false;
+                    scrollHandler.removeCallbacks(scrollRunnable);
+                    cancelHorizontalNav();
+                    return true;
             }
             return false;
         });
 
         // El RecyclerView también debe procesar su propia área por si el evento no burbujea
         rv.setOnDragListener((v, event) -> {
-            if (event.getAction() == android.view.DragEvent.ACTION_DRAG_LOCATION) {
-                int[] loc = new int[2];
-                v.getLocationOnScreen(loc);
-                handleDragScroll(loc[1] + event.getY());
-                
-                int[] rootLoc = new int[2];
-                view.getLocationOnScreen(rootLoc);
-                float rootX = (loc[0] + event.getX()) - rootLoc[0];
-                handleHorizontalNav(rootX, view.getWidth());
-            } else if (event.getAction() == android.view.DragEvent.ACTION_DRAG_ENDED || 
-                       event.getAction() == android.view.DragEvent.ACTION_DROP) {
-                cancelHorizontalNav();
+            switch (event.getAction()) {
+                case android.view.DragEvent.ACTION_DRAG_STARTED:
+                    return true;
+                case android.view.DragEvent.ACTION_DRAG_LOCATION:
+                    int[] loc = new int[2];
+                    v.getLocationOnScreen(loc);
+                    handleDragLocation(loc[0] + event.getX(), loc[1] + event.getY());
+                    return true;
+                case android.view.DragEvent.ACTION_DRAG_ENDED:
+                case android.view.DragEvent.ACTION_DROP:
+                    cancelHorizontalNav();
+                    return true;
             }
             return false;
         });
@@ -202,9 +241,7 @@ public class WeekFragment extends Fragment implements DayAdapter.OnDayPlanIntera
         view.findViewById(R.id.btnNextWeek).setOnClickListener(v -> viewModel.nextWeek());
         textWeek.setOnClickListener(v -> viewModel.currentWeek());
 
-        viewModel.weekOffset.observe(getViewLifecycleOwner(), offset -> {
-            textWeek.setText(formatWeekTitle(offset));
-        });
+        viewModel.weekOffset.observe(getViewLifecycleOwner(), offset -> textWeek.setText(formatWeekTitle(offset)));
 
         setupFAB(view);
     }
@@ -237,7 +274,7 @@ public class WeekFragment extends Fragment implements DayAdapter.OnDayPlanIntera
                     }
                 }
             }
-            AddTaskDialogFragment.newInstance(targetDate)
+            AddTaskDialogFragment.newInstance(targetDate, "SEMANA")
                     .show(getParentFragmentManager(), DIALOG_TAG);
         });
     }
@@ -247,22 +284,11 @@ public class WeekFragment extends Fragment implements DayAdapter.OnDayPlanIntera
         viewModel.toggleDayExpansion(date);
     }
 
-    public void onAddTask(DayPlan plan) {
-        if (getParentFragmentManager().findFragmentByTag(DIALOG_TAG) != null) return;
-        AddTaskDialogFragment.newInstance(plan.getDate())
-                .show(getParentFragmentManager(), DIALOG_TAG);
-    }
-
     @Override
     public void onTaskStatusChanged(Task task, boolean isCompleted) {
         Task updatedTask = task.copy();
         updatedTask.setCompletada(isCompleted);
         viewModel.saveTask(updatedTask);
-    }
-
-    @Override
-    public void onTaskDelete(Task task) {
-        viewModel.deleteTask(task);
     }
 
     @Override
@@ -290,7 +316,7 @@ public class WeekFragment extends Fragment implements DayAdapter.OnDayPlanIntera
 
             @Override
             public void onDelete(Task task) {
-                onTaskDelete(task);
+                viewModel.deleteTask(task);
             }
         });
         bottomSheet.show(getParentFragmentManager(), "task_options");
@@ -298,12 +324,9 @@ public class WeekFragment extends Fragment implements DayAdapter.OnDayPlanIntera
 
     private void openEditDialog(Task task) {
         LocalDate date = task.getDeadline() != null ? task.getDeadline().toLocalDate() : LocalDate.now();
-        AddTaskDialogFragment.newInstanceForEdit(date, task.id)
+        AddTaskDialogFragment.newInstanceForEdit(date, task.id, "SEMANA")
                 .show(getParentFragmentManager(), DIALOG_TAG);
     }
-
-    @Override
-    public void onTaskArchive(Task task) {}
 
     @Override
     public void onRescheduleAllRemains() {}
@@ -312,7 +335,7 @@ public class WeekFragment extends Fragment implements DayAdapter.OnDayPlanIntera
     public void onArchiveAllRemains() {}
 
     @Override
-    public void onTaskDropped(Long taskId, java.time.LocalTime newStartTime, LocalDate date) {
+    public void onTaskDropped(Long taskId, LocalTime newStartTime, LocalDate date) {
         viewModel.onTaskDropped(taskId, newStartTime, date);
     }
 }

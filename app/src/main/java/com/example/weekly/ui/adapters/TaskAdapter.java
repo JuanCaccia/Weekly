@@ -1,16 +1,11 @@
 package com.example.weekly.ui.adapters;
 
-import android.content.ClipData;
-import android.content.ClipDescription;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.util.Log;
 import android.util.TypedValue;
-import android.view.MotionEvent;
-import android.view.View;
-import android.view.HapticFeedbackConstants;
 import android.view.LayoutInflater;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CheckBox;
 import android.widget.ImageView;
@@ -33,6 +28,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.Locale;
 import java.util.Objects;
 
+import androidx.core.graphics.ColorUtils;
+
 public class TaskAdapter extends ListAdapter<Task, TaskAdapter.TaskViewHolder> {
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("dd/MM");
@@ -43,6 +40,7 @@ public class TaskAdapter extends ListAdapter<Task, TaskAdapter.TaskViewHolder> {
         void onTaskStatusChanged(Task task);
         void onTaskDelete(Task task);
         void onTaskArchive(Task task);
+        void onTaskEdit(Task task);
     }
 
     public TaskAdapter() {
@@ -68,17 +66,13 @@ public class TaskAdapter extends ListAdapter<Task, TaskAdapter.TaskViewHolder> {
     public void onBindViewHolder(@NonNull TaskViewHolder holder, int position) {
         Task task = getItem(position);
         holder.bind(task, listener, isRemainsMode);
-        
-        // El Drag & Drop desde la lista de pendientes ha sido desactivado a petición del usuario.
-        holder.imgDragHandle.setVisibility(View.GONE);
-        holder.imgDragHandle.setOnTouchListener(null);
     }
 
     static class TaskViewHolder extends RecyclerView.ViewHolder {
-        TextView textTitle, textTime, textPriorityLabel, textOverdue, textDayOfWeek;
+        TextView textTitle, textTime, textOverdue, textDayOfWeek;
         CheckBox checkBox;
         View priorityIndicator, timeContainer;
-        ImageView imgCollisionAlert, imgBookmark, btnEditTask, imgDragHandle;
+        ImageView imgCollisionAlert, imgBookmark;
         com.google.android.material.card.MaterialCardView cardTask;
         View rescheduleBadge;
 
@@ -87,7 +81,6 @@ public class TaskAdapter extends ListAdapter<Task, TaskAdapter.TaskViewHolder> {
             cardTask = itemView.findViewById(R.id.cardTask);
             textTitle = itemView.findViewById(R.id.textTaskTitle);
             textTime = itemView.findViewById(R.id.textTaskTime);
-            textPriorityLabel = itemView.findViewById(R.id.textPriorityLabel);
             textOverdue = itemView.findViewById(R.id.textOverdue);
             textDayOfWeek = itemView.findViewById(R.id.textDayOfWeek);
             checkBox = itemView.findViewById(R.id.checkCompleted);
@@ -96,14 +89,18 @@ public class TaskAdapter extends ListAdapter<Task, TaskAdapter.TaskViewHolder> {
             imgCollisionAlert = itemView.findViewById(R.id.imgCollisionAlert);
             imgBookmark = itemView.findViewById(R.id.imgBookmark);
             rescheduleBadge = itemView.findViewById(R.id.rescheduleBadge);
-            btnEditTask = itemView.findViewById(R.id.btnEditTask);
-            imgDragHandle = itemView.findViewById(R.id.imgDragHandle);
         }
 
         public void bind(Task task, OnTaskInteractionListener listener, boolean remainsMode) {
             textTitle.setText(task.getTitle());
             
-            if (task.isCompletada()) {
+            // 2. Contraste de Texto: Garantizar color según el tema
+            TypedValue typedValue = new TypedValue();
+            itemView.getContext().getTheme().resolveAttribute(com.google.android.material.R.attr.colorOnSurface, typedValue, true);
+            textTitle.setTextColor(typedValue.data);
+            
+            // 3. Estado Completado: Alpha y Tachado
+            if (task.getPriority() != null && task.isCompletada()) {
                 textTitle.setPaintFlags(textTitle.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
                 itemView.setAlpha(0.6f);
             } else {
@@ -111,30 +108,29 @@ public class TaskAdapter extends ListAdapter<Task, TaskAdapter.TaskViewHolder> {
                 itemView.setAlpha(1.0f);
             }
 
-            // Manejo de colisión visual
             if (task.hasCollision) {
                 imgCollisionAlert.setVisibility(View.VISIBLE);
             } else {
                 imgCollisionAlert.setVisibility(View.GONE);
             }
 
-            // Reset de estilos de eventos importantes
             imgBookmark.setVisibility(View.GONE);
             
-            // Revertir a colorSurface del tema
-            TypedValue typedValue = new TypedValue();
             itemView.getContext().getTheme().resolveAttribute(com.google.android.material.R.attr.colorSurface, typedValue, true);
             int colorSurface = typedValue.data;
             cardTask.setCardBackgroundColor(colorSurface);
 
-            ViewGroup.LayoutParams indicatorParams = priorityIndicator.getLayoutParams();
-            indicatorParams.width = (int) (4 * itemView.getResources().getDisplayMetrics().density);
-            priorityIndicator.setLayoutParams(indicatorParams);
+            // 2. Borde de Separación para tareas de cabecera/remains
+            if (remainsMode) {
+                cardTask.setStrokeColor(ColorStateList.valueOf(ContextCompat.getColor(itemView.getContext(), R.color.outline)));
+                int strokePx = (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 1, itemView.getResources().getDisplayMetrics());
+                cardTask.setStrokeWidth(strokePx);
+            } else {
+                cardTask.setStrokeWidth(0);
+            }
 
-            // Lógica de visualización para modo Remains
             if (remainsMode) {
                 timeContainer.setVisibility(View.VISIBLE);
-                btnEditTask.setVisibility(View.GONE);
                 
                 if (task.getDeadline() != null) {
                     LocalDate deadlineDate = task.getDeadline().toLocalDate();
@@ -173,7 +169,6 @@ public class TaskAdapter extends ListAdapter<Task, TaskAdapter.TaskViewHolder> {
                     }
                 }
             } else {
-                btnEditTask.setVisibility(View.VISIBLE);
                 textDayOfWeek.setVisibility(View.GONE);
                 textOverdue.setVisibility(View.GONE);
                 
@@ -187,28 +182,21 @@ public class TaskAdapter extends ListAdapter<Task, TaskAdapter.TaskViewHolder> {
                 }
             }
 
-            priorityIndicator.setVisibility(View.GONE);
+            itemView.setOnClickListener(v -> {
+                if (listener != null) listener.onTaskEdit(task);
+            });
 
             if (task.getPriority() == null) { 
                 checkBox.setVisibility(View.GONE);
-                textPriorityLabel.setVisibility(View.GONE);
-                
-                // Si es un evento importante, aplicar estilos
                 if (task.isImportant()) {
-                    imgBookmark.setVisibility(View.VISIBLE);
-                    int color = getImportantColor(task.getImportantColor());
-                    
-                    // Fondo con 10% opacidad
-                    int alphaColor = Color.argb(25, Color.red(color), Color.green(color), Color.blue(color));
-                    cardTask.setCardBackgroundColor(alphaColor);
-                    
-                    // Borde lateral grueso
-                    priorityIndicator.setVisibility(View.VISIBLE);
-                    priorityIndicator.setBackgroundColor(color);
-                    indicatorParams.width = (int) (8 * itemView.getResources().getDisplayMetrics().density);
-                    priorityIndicator.setLayoutParams(indicatorParams);
-                    
-                    imgBookmark.setImageTintList(ColorStateList.valueOf(color));
+                    int importantColor = getImportantColor(task.getImportantColor());
+                    priorityIndicator.setBackgroundColor(importantColor);
+                    cardTask.setStrokeColor(ColorStateList.valueOf(importantColor));
+                    int strokePx = (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 4, itemView.getResources().getDisplayMetrics());
+                    cardTask.setStrokeWidth(strokePx);
+                } else {
+                    priorityIndicator.setBackgroundColor(0xFFE0E0E0);
+                    cardTask.setStrokeWidth(0);
                 }
             } else {
                 checkBox.setVisibility(View.VISIBLE);
@@ -224,27 +212,23 @@ public class TaskAdapter extends ListAdapter<Task, TaskAdapter.TaskViewHolder> {
                 });
 
                 int color = getPriorityColor(task.getPriority());
-                String priorityName = task.getPriority().name();
-                
-                textPriorityLabel.setText(priorityName);
-                textPriorityLabel.setBackgroundColor(color);
-                textPriorityLabel.setVisibility(View.VISIBLE);
+                priorityIndicator.setBackgroundColor(color);
             }
+            priorityIndicator.setVisibility(View.VISIBLE);
         }
 
         private int getPriorityColor(Priority priority) {
             int colorRes;
             switch (priority) {
-                case HIGH: colorRes = R.color.priority_high; break;
-                case MEDIUM: colorRes = R.color.priority_medium; break;
-                default: colorRes = R.color.priority_low; break;
+                case HIGH: colorRes = R.color.occupancy_very_high; break;
+                case MEDIUM: colorRes = R.color.occupancy_high; break;
+                default: colorRes = R.color.occupancy_low; break;
             }
             return ContextCompat.getColor(itemView.getContext(), colorRes);
         }
 
         private int getImportantColor(String colorName) {
-            if (colorName == null) return 0xFFBFA8E6; // Violeta por defecto
-            
+            if (colorName == null) return ContextCompat.getColor(itemView.getContext(), R.color.priority_high);
             switch (colorName) {
                 case "lavender": return ContextCompat.getColor(itemView.getContext(), R.color.cat_lavender);
                 case "blue": return ContextCompat.getColor(itemView.getContext(), R.color.cat_blue);
@@ -255,7 +239,7 @@ public class TaskAdapter extends ListAdapter<Task, TaskAdapter.TaskViewHolder> {
                 case "orange": return ContextCompat.getColor(itemView.getContext(), R.color.cat_orange);
                 case "pink": return ContextCompat.getColor(itemView.getContext(), R.color.cat_pink);
                 case "rose": return ContextCompat.getColor(itemView.getContext(), R.color.cat_rose);
-                default: return 0xFFBFA8E6;
+                default: return ContextCompat.getColor(itemView.getContext(), R.color.priority_high);
             }
         }
     }

@@ -97,30 +97,38 @@
                 android:visibility="gone" />
 
             <!-- Timeline View -->
-            <FrameLayout
+            <androidx.core.widget.NestedScrollView
                 android:id="@+id/layoutTimeline"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="?attr/colorSurfaceVariant">
 
-                <FrameLayout
+                <androidx.constraintlayout.widget.ConstraintLayout
                     android:id="@+id/timelineWrapper"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content">
 
                     <com.example.weekly.ui.views.TimelineBackgroundView
                         android:id="@+id/timelineBackground"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content" />
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        app:layout_constraintBottom_toBottomOf="parent"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintTop_toTopOf="parent" />
 
                     <androidx.constraintlayout.widget.ConstraintLayout
                         android:id="@+id/timelineContainer"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:paddingStart="60dp" />
-                </FrameLayout>
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:paddingStart="60dp"
+                        app:layout_constraintBottom_toBottomOf="@id/timelineBackground"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintTop_toTopOf="@id/timelineBackground" />
+                </androidx.constraintlayout.widget.ConstraintLayout>
 
-            </FrameLayout>
+            </androidx.core.widget.NestedScrollView>
         </LinearLayout>
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>
