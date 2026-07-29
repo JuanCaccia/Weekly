@@ -9,5 +9,6 @@
     <color name="occupancy_low">#2E4D31</color>
     <color name="occupancy_high">#5C4524</color>
     <color name="occupancy_very_high">#5C2E31</color>
-    <color name="outline">#49454F</color>
+    <color name="outline">#938F99</color>
+    <color name="outline_variant">#49454F</color>
 </resources>

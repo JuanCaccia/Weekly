@@ -9,8 +9,9 @@ import android.provider.Settings;
 
 public class NotificationHelper {
 
-    public static final String CHANNEL_CRITICAL_EVENTS = "critical_events";
-    public static final String CHANNEL_REMINDERS = "reminders";
+    public static final String CHANNEL_IMPORTANT = "CHANNEL_IMPORTANT";
+    public static final String CHANNEL_EVENTS = "CHANNEL_EVENTS";
+    public static final String CHANNEL_TASKS = "CHANNEL_TASKS";
     public static final String CHANNEL_DAILY_BRIEFING = "daily_briefing";
 
     public static void createNotificationChannels(Context context) {
@@ -18,42 +19,42 @@ public class NotificationHelper {
             NotificationManager manager = context.getSystemService(NotificationManager.class);
             if (manager == null) return;
 
-            // 1. Eventos Críticos: Importancia Máxima (Heads-up), Sonido distintivo
-            NotificationChannel criticalChannel = new NotificationChannel(
-                    CHANNEL_CRITICAL_EVENTS,
-                    "Eventos Críticos",
+            // Eliminar canales antiguos si existen
+            manager.deleteNotificationChannel("critical_events");
+            manager.deleteNotificationChannel("reminders");
+
+            // 1. Eventos Importantes
+            NotificationChannel importantChannel = new NotificationChannel(
+                    CHANNEL_IMPORTANT,
+                    "Eventos Importantes",
                     NotificationManager.IMPORTANCE_HIGH
             );
-            criticalChannel.setDescription("Notificaciones para eventos marcados como importantes.");
-            criticalChannel.enableLights(true);
-            criticalChannel.setLightColor(android.graphics.Color.RED);
-            criticalChannel.enableVibration(true);
-            
-            // Sonido distintivo
-            AudioAttributes audioAttributes = new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build();
-            criticalChannel.setSound(Settings.System.DEFAULT_RINGTONE_URI, audioAttributes);
+            importantChannel.setDescription("Sonido para eventos marcados como prioritarios.");
 
-            // 2. Recordatorios: Importancia Alta
-            NotificationChannel remindersChannel = new NotificationChannel(
-                    CHANNEL_REMINDERS,
-                    "Recordatorios",
-                    NotificationManager.IMPORTANCE_HIGH // Subido a HIGH para asegurar que se vea bien
+            // 2. Eventos Normales
+            NotificationChannel eventsChannel = new NotificationChannel(
+                    CHANNEL_EVENTS,
+                    "Eventos Normales",
+                    NotificationManager.IMPORTANCE_DEFAULT
             );
-            remindersChannel.setDescription("Notificaciones para tareas con horario de inicio.");
 
-            // 3. Daily Briefing: Importancia Media/Alta para permitir expansión
+            // 3. Tareas / Recordatorios
+            NotificationChannel tasksChannel = new NotificationChannel(
+                    CHANNEL_TASKS,
+                    "Tareas y Recordatorios",
+                    NotificationManager.IMPORTANCE_HIGH
+            );
+
+            // 4. Daily Briefing
             NotificationChannel briefingChannel = new NotificationChannel(
                     CHANNEL_DAILY_BRIEFING,
                     "Resumen Diario",
-                    NotificationManager.IMPORTANCE_DEFAULT // Cambiado a DEFAULT para permitir expansión
+                    NotificationManager.IMPORTANCE_DEFAULT
             );
-            briefingChannel.setDescription("Resumen de tus actividades del día.");
 
-            manager.createNotificationChannel(criticalChannel);
-            manager.createNotificationChannel(remindersChannel);
+            manager.createNotificationChannel(importantChannel);
+            manager.createNotificationChannel(eventsChannel);
+            manager.createNotificationChannel(tasksChannel);
             manager.createNotificationChannel(briefingChannel);
         }
     }

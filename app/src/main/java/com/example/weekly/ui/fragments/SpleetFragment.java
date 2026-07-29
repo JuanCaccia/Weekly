@@ -177,7 +177,7 @@ public class SpleetFragment extends Fragment {
 
         datePicker.addOnPositiveButtonClickListener(selection -> {
             LocalDate selectedDate = Instant.ofEpochMilli(selection)
-                    .atZone(ZoneId.systemDefault())
+                    .atZone(ZoneId.of("UTC"))
                     .toLocalDate();
             
             // Ajustar al lunes de esa semana para mostrar feedback al usuario

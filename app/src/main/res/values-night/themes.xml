@@ -6,8 +6,11 @@
 
         <item name="android:windowBackground">@color/md_theme_dark_background</item>
         <item name="colorSurface">@color/background_dark</item>
+        <item name="colorSurfaceVariant">#25232F</item>
         <item name="colorOnSurface">@color/md_theme_dark_onSurface</item>
         <item name="colorOnSurfaceVariant">@color/md_theme_dark_onSurfaceVariant</item>
+        <item name="colorOutline">@color/outline</item>
+        <item name="colorOutlineVariant">@color/outline_variant</item>
 
         <!-- Shape Appearance Global -->
         <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.App.SmallComponent</item>

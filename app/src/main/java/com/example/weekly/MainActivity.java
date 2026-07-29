@@ -74,6 +74,9 @@ public class MainActivity extends AppCompatActivity {
             handleIntent(getIntent());
         }
 
+        // Inicializar canales de notificación (Migración y creación)
+        com.example.weekly.utils.NotificationHelper.createNotificationChannels(this);
+
         checkNotificationPermission();
     }
 

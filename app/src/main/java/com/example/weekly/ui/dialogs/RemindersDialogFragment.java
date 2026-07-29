@@ -140,7 +140,7 @@ public class RemindersDialogFragment extends DialogFragment {
 
         datePicker.addOnPositiveButtonClickListener(selection -> {
             LocalDate selectedDate = Instant.ofEpochMilli(selection)
-                    .atZone(ZoneId.systemDefault())
+                    .atZone(ZoneId.of("UTC"))
                     .toLocalDate();
             showMaterialTimePicker(selectedDate);
         });

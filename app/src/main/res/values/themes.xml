@@ -7,8 +7,11 @@
 
         <item name="android:windowBackground">@color/md_theme_light_background</item>
         <item name="colorSurface">@color/background_light</item>
+        <item name="colorSurfaceVariant">#EEEEEE</item>
         <item name="colorOnSurface">@color/md_theme_light_onSurface</item>
         <item name="colorOnSurfaceVariant">@color/md_theme_light_onSurfaceVariant</item>
+        <item name="colorOutline">@color/outline</item>
+        <item name="colorOutlineVariant">#D1D1D1</item>
 
         <!-- Shape Appearance Global -->
         <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.App.SmallComponent</item>

@@ -16,6 +16,7 @@ import android.view.View;
 
 import androidx.core.content.ContextCompat;
 
+import com.google.android.material.color.MaterialColors;
 import com.example.weekly.R;
 import com.example.weekly.ui.utils.TimelineMapper;
 
@@ -106,17 +107,17 @@ public class TimelineBackgroundView extends View {
     }
 
     private void init() {
-        TypedValue typedValue = new TypedValue();
-        // Colores de la paleta de la app - Usamos el color primario del tema para consistencia y el tono lilac solicitado
-        getContext().getTheme().resolveAttribute(com.google.android.material.R.attr.colorPrimary, typedValue, true);
-        primaryColor = (typedValue.data & 0x00FFFFFF) | 0x88000000; // Lila traslúcido (aprox. 53% alpha)
-        
+        // Colores de la paleta de la app - Usamos MaterialColors para consistencia entre temas claro/oscuro
+        primaryColor = MaterialColors.getColor(this, com.google.android.material.R.attr.colorPrimary);
+        primaryColor = (primaryColor & 0x00FFFFFF) | 0x88000000; // Lila traslúcido (aprox. 53% alpha)
+
         errorColor = 0x88FF0000;   // Rojo traslúcido para Ghost Inválido
 
-        getContext().getTheme().resolveAttribute(com.google.android.material.R.attr.colorOutlineVariant, typedValue, true);
-        outlineColor = typedValue.data;
-        getContext().getTheme().resolveAttribute(com.google.android.material.R.attr.colorOnSurfaceVariant, typedValue, true);
-        int textColor = typedValue.data;
+        // Intentar obtener colorOutlineVariant, con fallbacks para asegurar visibilidad de las líneas de tiempo
+        outlineColor = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOutlineVariant,
+                MaterialColors.getColor(this, com.google.android.material.R.attr.colorOutline, Color.LTGRAY));
+
+        int textColor = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY);
 
         linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         linePaint.setColor(outlineColor);

@@ -82,7 +82,14 @@ public class AlarmReceiver extends BroadcastReceiver {
     }
 
     private void showNotification(Context context, long taskId, int notificationId, String title, boolean isImportant, String colorHex, int minutesBefore, boolean isPreReminder, long baseTimeMillis, boolean hasTimeBlock, String startTimeStr, boolean isTask) {
-        String channelId = isImportant ? NotificationHelper.CHANNEL_CRITICAL_EVENTS : NotificationHelper.CHANNEL_REMINDERS;
+        String channelId;
+        if (isImportant) {
+            channelId = NotificationHelper.CHANNEL_IMPORTANT;
+        } else if (isTask) {
+            channelId = NotificationHelper.CHANNEL_TASKS;
+        } else {
+            channelId = NotificationHelper.CHANNEL_EVENTS;
+        }
 
         Intent contentIntent = new Intent(context, MainActivity.class);
         contentIntent.putExtra("ACTION_NAVIGATE_TO_TASK", true);
@@ -106,20 +113,6 @@ public class AlarmReceiver extends BroadcastReceiver {
             doneFlags |= PendingIntent.FLAG_IMMUTABLE;
         }
         PendingIntent donePendingIntent = PendingIntent.getBroadcast(context, notificationId + 1, doneIntent, doneFlags);
-
-        // Acción Rápida: "Posponer"
-        Intent snoozeIntent = new Intent(context, SnoozeReceiver.class);
-        snoozeIntent.putExtra("TASK_ID", taskId);
-        snoozeIntent.putExtra("NOTIFICATION_ID", notificationId);
-        snoozeIntent.putExtra("TASK_TITLE", title);
-        snoozeIntent.putExtra("IS_IMPORTANT", isImportant);
-        snoozeIntent.putExtra("IMPORTANT_COLOR", colorHex);
-        
-        int snoozeFlags = PendingIntent.FLAG_UPDATE_CURRENT;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            snoozeFlags |= PendingIntent.FLAG_IMMUTABLE;
-        }
-        PendingIntent snoozePendingIntent = PendingIntent.getBroadcast(context, notificationId + 2, snoozeIntent, snoozeFlags);
 
         String contentTitle;
         if (isPreReminder && baseTimeMillis > 0) {
@@ -145,8 +138,7 @@ public class AlarmReceiver extends BroadcastReceiver {
                 .setContentIntent(contentPendingIntent);
 
         if (isTask) {
-            builder.addAction(R.drawable.ic_check, "Hecho", donePendingIntent)
-                   .addAction(R.drawable.ic_snooze, "Posponer 15 min", snoozePendingIntent);
+            builder.addAction(R.drawable.ic_check, "Completar", donePendingIntent);
         } else {
             // Para eventos (prioridad null), solo un botón de cerrar/OK que no hace nada en DB
             // Podríamos usar el mismo donePendingIntent si solo cierra la notificación, 

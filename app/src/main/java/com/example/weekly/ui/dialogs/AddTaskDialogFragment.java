@@ -1,11 +1,13 @@
 package com.example.weekly.ui.dialogs;
 
+import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -53,6 +55,7 @@ public class AddTaskDialogFragment extends BottomSheetDialogFragment {
     private LocalTime endTime = LocalTime.of(10, 0);
     private final DateTimeFormatter timeFormatter = DateTimeFormatter.ofPattern("HH:mm");
     private List<TaskReminder> tempReminders = new ArrayList<>();
+    private TextInputEditText editTitle;
 
     public static AddTaskDialogFragment newInstance(LocalDate date, String source) {
         AddTaskDialogFragment fragment = new AddTaskDialogFragment();
@@ -100,13 +103,13 @@ public class AddTaskDialogFragment extends BottomSheetDialogFragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
-
+        
         MainViewModel viewModel = new ViewModelProvider(requireActivity()).get(MainViewModel.class);
         
         TextView textTitleDialog = view.findViewById(R.id.textDialogTitle);
         MaterialButtonToggleGroup toggleGroup = view.findViewById(R.id.toggleGroupType);
         TextInputLayout layoutTitle = view.findViewById(R.id.layoutTaskTitle);
-        TextInputEditText editTitle = view.findViewById(R.id.editTaskTitle);
+        editTitle = view.findViewById(R.id.editTaskTitle);
         SwitchMaterial switchTimeBlock = view.findViewById(R.id.switchTimeBlock);
         SwitchMaterial switchImportant = view.findViewById(R.id.switchImportant);
         View scrollImportantColors = view.findViewById(R.id.scrollImportantColors);
@@ -135,7 +138,10 @@ public class AddTaskDialogFragment extends BottomSheetDialogFragment {
         setupPriorityChips(chipGroupPriority);
         setupImportantColorChips(chipGroupImportantColors);
 
-        if ("SEMANA".equals(source)) {
+        // Solo mostrar la opción de "Evento Importante" si estamos en la vista de semana Y el tipo seleccionado es EVENTO.
+        // Por defecto en la creación es TAREA, por lo que debe empezar oculto.
+        boolean isInitialEvent = toggleGroup.getCheckedButtonId() == R.id.btnTypeEvent;
+        if ("SEMANA".equals(source) && isInitialEvent) {
             switchImportant.setVisibility(View.VISIBLE);
             scrollImportantColors.setVisibility(switchImportant.isChecked() ? View.VISIBLE : View.GONE);
         } else {
@@ -176,11 +182,11 @@ public class AddTaskDialogFragment extends BottomSheetDialogFragment {
         btnEndTime.setText(endTime.format(timeFormatter));
 
         btnStartTime.setOnClickListener(v -> {
-            editTitle.clearFocus();
+            prepareForTimePicker();
             showTimePicker(true, btnStartTime);
         });
         btnEndTime.setOnClickListener(v -> {
-            editTitle.clearFocus();
+            prepareForTimePicker();
             showTimePicker(false, btnEndTime);
         });
 
@@ -423,6 +429,19 @@ public class AddTaskDialogFragment extends BottomSheetDialogFragment {
         return Priority.LOW;
     }
 
+    private void prepareForTimePicker() {
+        if (editTitle != null) {
+            editTitle.clearFocus();
+            hideKeyboard(editTitle);
+        }
+    }
+
+    private void hideKeyboard(View view) {
+        InputMethodManager imm = (InputMethodManager) requireContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.hideSoftInputFromWindow(view.getWindowToken(), 0);
+        }
+    }
 
     private void showTimePicker(boolean isStart, Button btn) {
         LocalTime current = isStart ? startTime : endTime;

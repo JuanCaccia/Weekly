@@ -1,6 +1,8 @@
 package com.example.weekly.ui.fragments;
 
+import android.content.Intent;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -45,6 +47,9 @@ public class SettingsFragment extends Fragment {
     private View layoutImportantEvents;
     private View layoutBriefing;
     private View layoutAppTheme;
+    private View layoutSoundImportant;
+    private View layoutSoundEvents;
+    private View layoutSoundTasks;
 
     @Nullable
     @Override
@@ -61,6 +66,9 @@ public class SettingsFragment extends Fragment {
         layoutImportantEvents = view.findViewById(R.id.layoutImportantEvents);
         layoutBriefing = view.findViewById(R.id.layoutBriefing);
         layoutAppTheme = view.findViewById(R.id.layoutAppTheme);
+        layoutSoundImportant = view.findViewById(R.id.layoutSoundImportant);
+        layoutSoundEvents = view.findViewById(R.id.layoutSoundEvents);
+        layoutSoundTasks = view.findViewById(R.id.layoutSoundTasks);
 
         setupSettings();
 
@@ -102,6 +110,24 @@ public class SettingsFragment extends Fragment {
         layoutAppTheme.setOnClickListener(v -> {
             showThemeSelector();
         });
+
+        layoutSoundImportant.setOnClickListener(v -> openChannelSettings(com.example.weekly.utils.NotificationHelper.CHANNEL_IMPORTANT));
+        layoutSoundEvents.setOnClickListener(v -> openChannelSettings(com.example.weekly.utils.NotificationHelper.CHANNEL_EVENTS));
+        layoutSoundTasks.setOnClickListener(v -> openChannelSettings(com.example.weekly.utils.NotificationHelper.CHANNEL_TASKS));
+    }
+
+    private void openChannelSettings(String channelId) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            Intent intent = new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS);
+            intent.putExtra(Settings.EXTRA_APP_PACKAGE, requireContext().getPackageName());
+            intent.putExtra(Settings.EXTRA_CHANNEL_ID, channelId);
+            startActivity(intent);
+        } else {
+            // En versiones anteriores a Oreo no hay canales, se abre la configuración general de notificaciones de la app
+            Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            intent.putExtra(Settings.EXTRA_APP_PACKAGE, requireContext().getPackageName());
+            startActivity(intent);
+        }
     }
 
     private void updateSubSettingsVisibility(boolean enabled) {

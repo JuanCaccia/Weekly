@@ -280,8 +280,8 @@ public class DayAdapter extends ListAdapter<DayPlan, DayAdapter.DayViewHolder> {
 
         private void checkExpansion(float yInWrapper) {
             float density = itemView.getResources().getDisplayMetrics().density;
-            int threshold = (int) (40 * density);
-            float step = 2.0f; // 2 horas
+            int threshold = (int) (50 * density); // Umbral ligeramente mayor para mejor detección
+            float step = 2.0f; // Expandir 2 horas por ciclo
             
             boolean needsExpansionDown = yInWrapper > timelineWrapper.getHeight() - threshold;
             boolean needsExpansionUp = yInWrapper < threshold;
@@ -295,12 +295,12 @@ public class DayAdapter extends ListAdapter<DayPlan, DayAdapter.DayViewHolder> {
                     if (expansionAnimator == null || !expansionAnimator.isRunning()) {
                         final boolean isUp = needsExpansionUp;
                         
-                        // Verificar si es posible expandir antes de iniciar
+                        // Verificar límites físicos (0-24h)
                         if (isUp && currentDynamicStart <= 0) return;
                         if (!isUp && currentDynamicEnd >= 24) return;
 
                         expansionAnimator = ValueAnimator.ofFloat(0, step);
-                        expansionAnimator.setDuration(300);
+                        expansionAnimator.setDuration(400); // Animación más fluida
                         expansionAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                             private float lastValue = 0;
 
@@ -319,23 +319,25 @@ public class DayAdapter extends ListAdapter<DayPlan, DayAdapter.DayViewHolder> {
                                     currentDynamicEnd = Math.min(24f, currentDynamicEnd + incrementalStep);
                                 }
 
-                                // Validación de Límites: Asegurar que start < end por al menos 3 horas
+                                // Mantener ventana mínima de 3 horas
                                 if (currentDynamicEnd - currentDynamicStart < 3.0f) {
-                                    if (!isUp) {
-                                        currentDynamicStart = Math.max(0f, currentDynamicEnd - 3.0f);
-                                    } else {
-                                        currentDynamicEnd = Math.min(24f, currentDynamicStart + 3.0f);
-                                    }
+                                    if (isUp) currentDynamicEnd = Math.min(24f, currentDynamicStart + 3.0f);
+                                    else currentDynamicStart = Math.max(0f, currentDynamicEnd - 3.0f);
                                 }
 
                                 updateTimelineRange(startDelta);
                             }
                         });
                         expansionAnimator.start();
+                        // Reiniciamos el tiempo para permitir expansión continua si se mantiene el dedo en el borde
+                        edgeStartTime = System.currentTimeMillis();
                     }
                 }
             } else {
                 edgeStartTime = 0;
+                if (expansionAnimator != null && (!expansionAnimator.isRunning() || expansionAnimator.getAnimatedFraction() <= 0.8)) {
+                    expansionAnimator.cancel();
+                }
             }
         }
 
