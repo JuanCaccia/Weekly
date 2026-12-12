@@ -52,8 +52,11 @@ public class DailyBriefingWorker extends Worker {
     @Override
     public Result doWork() {
         try {
+            // Mantenimiento periódico: depurar tareas antiguas (> 30 días) para mantener la DB liviana
+            repository.purgeOldData();
+
             LocalDate today = LocalDate.now();
-            LocalDate startRange = today.minusYears(1); // Ampliamos para capturar todos los pendientes antiguos
+            LocalDate startRange = today.minusDays(30);
             LocalDate endRange = today.plusWeeks(2);    // 2 semanas adelante para "Próximamente"
 
             // Obtener actividades

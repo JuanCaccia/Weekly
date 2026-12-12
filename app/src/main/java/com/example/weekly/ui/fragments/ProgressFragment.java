@@ -79,10 +79,13 @@ public class ProgressFragment extends Fragment {
         viewPagerCalendar.setCurrentItem(500, false);
         
         updateMonthName(500);
+        viewModel.setVisibleMonth(baseMonth);
 
         viewPagerCalendar.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
             @Override
             public void onPageSelected(int position) {
+                YearMonth selectedMonth = baseMonth.plusMonths(position - 500);
+                viewModel.setVisibleMonth(selectedMonth);
                 updateMonthName(position);
                 updateEventsList(position);
             }
@@ -98,7 +101,7 @@ public class ProgressFragment extends Fragment {
         view.findViewById(R.id.btnNextMonth).setOnClickListener(v -> 
             viewPagerCalendar.setCurrentItem(viewPagerCalendar.getCurrentItem() + 1));
 
-        viewModel.findAllLive().observe(getViewLifecycleOwner(), tasks -> {
+        viewModel.calendarMonthTasks.observe(getViewLifecycleOwner(), tasks -> {
             pagerAdapter.setTasks(tasks);
             updateEventsList(viewPagerCalendar.getCurrentItem());
         });

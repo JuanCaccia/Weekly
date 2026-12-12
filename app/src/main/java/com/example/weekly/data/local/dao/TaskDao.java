@@ -18,30 +18,33 @@ public interface TaskDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     long insertTask(TaskEntity task);
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    List<Long> insertTasks(List<TaskEntity> tasks);
+
     @Update
     void updateTask(TaskEntity task);
 
+    @Transaction
     @Query("SELECT * FROM tasks WHERE id = :id")
-    TaskEntity findById(Long id);
+    TaskWithReminders findByIdWithReminders(Long id);
 
+    @Transaction
     @Query("SELECT * FROM tasks")
-    List<TaskEntity> findAll();
+    List<TaskWithReminders> findAllWithReminders();
 
     @Transaction
     @Query("SELECT * FROM tasks WHERE isTemplate = 0 ORDER BY deadline ASC, startTime ASC")
     androidx.lifecycle.LiveData<List<TaskWithReminders>> getAllTasksLive();
 
-    @Query("SELECT * FROM tasks WHERE isTemplate = 0 AND deadline LIKE :dateQuery")
-    List<TaskEntity> getTasksByDay(String dateQuery);
-
-    @Query("SELECT * FROM tasks WHERE isTemplate = 0 AND deadline BETWEEN :startDate AND :endDate")
-    List<TaskEntity> getTasksBetweenDates(String startDate, String endDate);
+    @Transaction
+    @Query("SELECT * FROM tasks WHERE isTemplate = 0 AND deadline >= :startDate AND deadline <= :endDate ORDER BY deadline ASC, startTime ASC")
+    List<TaskWithReminders> getTasksBetweenDatesWithReminders(String startDate, String endDate);
 
     @Transaction
-    @Query("SELECT * FROM tasks WHERE isTemplate = 0 AND deadline BETWEEN :startDate AND :endDate")
+    @Query("SELECT * FROM tasks WHERE isTemplate = 0 AND deadline >= :startDate AND deadline <= :endDate ORDER BY deadline ASC, startTime ASC")
     androidx.lifecycle.LiveData<List<TaskWithReminders>> getTasksBetweenDatesLive(String startDate, String endDate);
 
-    @Query("SELECT * FROM tasks WHERE isCompleted = 0 AND isEvent = 0")
+    @Query("SELECT * FROM tasks WHERE isTemplate = 0 AND isCompleted = 0 AND isEvent = 0")
     List<TaskEntity> getPendingTasks();
 
     @Query("SELECT * FROM tasks WHERE isTemplate = 1")
@@ -71,10 +74,9 @@ public interface TaskDao {
     androidx.lifecycle.LiveData<List<TaskWithReminders>> getArchivedTasksLive();
 
     /**
-     * Elimina tareas que ya están completadas y tienen más de 30 días de antigüedad
-     * o tareas vencidas (no completadas) con más de 30 días de antigüedad.
+     * Elimina tareas completadas o vencidas con más de 30 días de antigüedad.
      */
-    @Query("DELETE FROM tasks WHERE isTemplate = 0 AND (isCompleted = 1 OR deadline < :thresholdDate) AND deadline < :thresholdDate")
+    @Query("DELETE FROM tasks WHERE isTemplate = 0 AND deadline < :thresholdDate")
     void purgeOldTasks(String thresholdDate);
 
     @Delete
@@ -82,6 +84,9 @@ public interface TaskDao {
 
     @Query("DELETE FROM tasks WHERE id = :id")
     void deleteById(Long id);
+
+    @Query("DELETE FROM tasks WHERE id IN (:ids)")
+    void deleteByIds(List<Long> ids);
 
     @Query("DELETE FROM tasks")
     void deleteAll();

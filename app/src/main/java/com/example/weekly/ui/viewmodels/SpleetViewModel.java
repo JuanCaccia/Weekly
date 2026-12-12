@@ -4,8 +4,8 @@ import android.app.Application;
 
 import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.LiveData;
-import androidx.lifecycle.MediatorLiveData;
 import androidx.lifecycle.MutableLiveData;
+import androidx.lifecycle.Transformations;
 
 import com.example.weekly.domain.CollisionDetector;
 import com.example.weekly.domain.ProjectWeekUseCase;
@@ -40,12 +40,10 @@ public class SpleetViewModel extends AndroidViewModel {
 
     private final MutableLiveData<Long> _currentHeaderId = new MutableLiveData<>();
     public final LiveData<Long> currentHeaderId = _currentHeaderId;
-    
-    private final MediatorLiveData<List<SpleetTask>> _spleetTasks = new MediatorLiveData<>();
-    public final LiveData<List<SpleetTask>> spleetTasks = _spleetTasks;
-    
+
+    public final LiveData<List<SpleetTask>> spleetTasks;
     public final LiveData<List<SpleetHeader>> allHeaders;
-    
+
     private final MutableLiveData<List<Task>> _lastProjectedTasks = new MutableLiveData<>();
     public LiveData<List<Task>> lastProjectedTasks = _lastProjectedTasks;
 
@@ -57,11 +55,15 @@ public class SpleetViewModel extends AndroidViewModel {
         super(application);
         this.repository = repository;
         this.projectWeekUseCase = projectWeekUseCase;
-        
+
         this.allHeaders = repository.findAllHeadersLive();
-        
-        setupReactiveSpleetTasks();
-        
+        this.spleetTasks = Transformations.switchMap(_currentHeaderId, headerId -> {
+            if (headerId == null) {
+                return new MutableLiveData<>(new ArrayList<>());
+            }
+            return repository.findByHeaderLive(headerId);
+        });
+
         // Cargar el primer header disponible si existe
         executorService.execute(() -> {
             List<SpleetHeader> headers = repository.findAllHeaders();
@@ -78,30 +80,6 @@ public class SpleetViewModel extends AndroidViewModel {
         SpleetHeader defaultHeader = new SpleetHeader(null, "Semana Ideal");
         repository.saveHeader(defaultHeader);
         _currentHeaderId.postValue(defaultHeader.id);
-    }
-
-    private void setupReactiveSpleetTasks() {
-        LiveData<List<SpleetTask>> allSpleetTasksLive = repository.findAllLive();
-        
-        _spleetTasks.addSource(_currentHeaderId, headerId -> updateFilteredTasks(headerId, allSpleetTasksLive.getValue()));
-        _spleetTasks.addSource(allSpleetTasksLive, tasks -> updateFilteredTasks(_currentHeaderId.getValue(), tasks));
-    }
-
-    private void updateFilteredTasks(Long headerId, List<SpleetTask> allTasks) {
-        if (allTasks == null) {
-            _spleetTasks.setValue(new ArrayList<>());
-            return;
-        }
-        
-        if (headerId == null) {
-            _spleetTasks.setValue(allTasks);
-            return;
-        }
-        
-        List<SpleetTask> filtered = allTasks.stream()
-                .filter(t -> Objects.equals(t.spleetHeaderId, headerId))
-                .collect(Collectors.toList());
-        _spleetTasks.setValue(filtered);
     }
 
     public void selectSpleet(Long headerId) {

@@ -3,6 +3,7 @@ package com.example.weekly.ui.viewmodels;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MediatorLiveData;
 import androidx.lifecycle.MutableLiveData;
+import androidx.lifecycle.Transformations;
 import androidx.lifecycle.ViewModel;
 
 import com.example.weekly.domain.CollisionDetector;
@@ -19,10 +20,13 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -40,25 +44,29 @@ public class MainViewModel extends ViewModel {
     private final HeatmapService heatmapService;
     private final TaskAlarmScheduler taskAlarmScheduler;
     private final CollisionDetector collisionDetector = new CollisionDetector();
-    
+
     private final MediatorLiveData<List<DayPlan>> _weekPlan = new MediatorLiveData<>();
     public LiveData<List<DayPlan>> weekPlan = _weekPlan;
-    
+
     private final MutableLiveData<String> _errorMessage = new MutableLiveData<>();
     public LiveData<String> errorMessage = _errorMessage;
 
     private final MutableLiveData<Boolean> _isLoading = new MutableLiveData<>(false);
     public LiveData<Boolean> isLoading = _isLoading;
-    
+
     private final MutableLiveData<LocalDate> _expandedDate = new MutableLiveData<>(null);
     private final MutableLiveData<Boolean> _isRemainsExpanded = new MutableLiveData<>(false);
-    
+
     // Control de navegación de semanas
     private final MutableLiveData<Integer> _weekOffset = new MutableLiveData<>(0);
     public LiveData<Integer> weekOffset = _weekOffset;
-    
+
+    // Ventana deslizante de 3 meses para el calendario (mes anterior, actual y siguiente)
+    private final MutableLiveData<YearMonth> _visibleMonth = new MutableLiveData<>(YearMonth.now());
+    public final LiveData<List<Task>> calendarMonthTasks;
+
     public final LiveData<List<Task>> remains;
-    
+
     private final ExecutorService executorService = Executors.newSingleThreadExecutor();
 
     @Inject
@@ -70,53 +78,71 @@ public class MainViewModel extends ViewModel {
         this.getRemainsUseCase = getRemainsUseCase;
         this.heatmapService = heatmapService;
         this.taskAlarmScheduler = taskAlarmScheduler;
-        
+
         this.remains = getRemainsUseCase.executeLive();
-        
+        this.calendarMonthTasks = Transformations.switchMap(_visibleMonth, month -> {
+            YearMonth target = month != null ? month : YearMonth.now();
+            LocalDate rangeStart = target.minusMonths(1).atDay(1);
+            LocalDate rangeEnd = target.plusMonths(1).atEndOfMonth();
+            return taskRepository.findTasksBetweenDatesLive(rangeStart, rangeEnd);
+        });
+
         setupReactiveWeekPlan();
     }
 
     private void setupReactiveWeekPlan() {
-        LiveData<List<Task>> tasksLive = taskRepository.findAllLive();
-        
-        _weekPlan.addSource(tasksLive, tasks -> updateWeekPlan(tasks, _expandedDate.getValue(), _weekOffset.getValue()));
-        _weekPlan.addSource(_expandedDate, date -> updateWeekPlan(tasksLive.getValue(), date, _weekOffset.getValue()));
-        _weekPlan.addSource(_weekOffset, offset -> updateWeekPlan(tasksLive.getValue(), _expandedDate.getValue(), offset));
+        LiveData<List<Task>> weekTasksLive = Transformations.switchMap(_weekOffset, offset -> {
+            int safeOffset = offset != null ? offset : 0;
+            LocalDate monday = LocalDate.now()
+                    .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                    .plusWeeks(safeOffset);
+            return taskRepository.findTasksBetweenDatesLive(monday, monday.plusDays(6));
+        });
+
+        _weekPlan.addSource(weekTasksLive, tasks -> updateWeekPlan(tasks, _expandedDate.getValue(), _weekOffset.getValue()));
+        _weekPlan.addSource(_expandedDate, date -> updateWeekPlan(weekTasksLive.getValue(), date, _weekOffset.getValue()));
     }
 
-    private void updateWeekPlan(List<Task> allTasks, LocalDate expandedDate, int offset) {
-        if (allTasks == null) return;
+    private void updateWeekPlan(List<Task> weekTasks, LocalDate expandedDate, Integer offsetObj) {
+        if (weekTasks == null) return;
+        int offset = offsetObj != null ? offsetObj : 0;
 
         executorService.execute(() -> {
-            List<DayPlan> finalPlan = new ArrayList<>();
-
             LocalDate monday = LocalDate.now()
                     .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
                     .plusWeeks(offset);
-            
+
+            Map<LocalDate, List<Task>> tasksByDate = new HashMap<>(7);
+            for (Task t : weekTasks) {
+                if (t.getDeadline() != null) {
+                    LocalDate d = t.getDeadline().toLocalDate();
+                    tasksByDate.computeIfAbsent(d, k -> new ArrayList<>()).add(t);
+                }
+            }
+
+            List<DayPlan> finalPlan = new ArrayList<>(7);
             for (int i = 0; i < 7; i++) {
                 LocalDate current = monday.plusDays(i);
-                
-                List<Task> dayTasks = allTasks.stream()
-                        .filter(t -> t.getDeadline() != null && t.getDeadline().toLocalDate().equals(current))
-                        .collect(Collectors.toList());
-                
+                List<Task> dayTasks = tasksByDate.getOrDefault(current, new ArrayList<>());
+
                 DayPlan dayPlan = new DayPlan(current, dayTasks);
                 HeatmapService.DensityResult result = heatmapService.calculateDensity(dayTasks);
                 dayPlan.setDensityLevel(result.level);
-                
+
                 if (current.equals(expandedDate)) {
                     dayPlan.setExpanded(true);
                 }
-                
+
                 finalPlan.add(dayPlan);
             }
             _weekPlan.postValue(finalPlan);
         });
     }
 
-    public LiveData<List<Task>> findAllLive() {
-        return taskRepository.findAllLive();
+    public void setVisibleMonth(YearMonth month) {
+        if (month != null && !month.equals(_visibleMonth.getValue())) {
+            _visibleMonth.setValue(month);
+        }
     }
 
     public LiveData<List<Task>> getTasksBetweenDates(LocalDate start, LocalDate end) {

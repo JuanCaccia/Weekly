@@ -36,7 +36,7 @@ public class DataModule {
                 AppDatabase.class,
                 "weekly_db"
         )
-        .fallbackToDestructiveMigration()
+        .addMigrations(AppDatabase.MIGRATION_16_17)
         .build();
     }
 
@@ -62,8 +62,12 @@ public class DataModule {
 
     @Provides
     @Singleton
-    public static TaskRepository provideTaskRepository(TaskDao taskDao, TaskReminderDao taskReminderDao) {
-        return new RoomTaskRepository(taskDao, taskReminderDao);
+    public static TaskRepository provideTaskRepository(
+            AppDatabase database,
+            TaskDao taskDao,
+            TaskReminderDao taskReminderDao
+    ) {
+        return new RoomTaskRepository(database, taskDao, taskReminderDao);
     }
 
     @Provides
