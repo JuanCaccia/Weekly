@@ -243,7 +243,53 @@ public class WeekFragment extends Fragment implements DayAdapter.OnDayPlanIntera
 
         viewModel.weekOffset.observe(getViewLifecycleOwner(), offset -> textWeek.setText(formatWeekTitle(offset)));
 
+        getParentFragmentManager().setFragmentResultListener(
+                TaskOptionsBottomSheet.REQUEST_KEY,
+                getViewLifecycleOwner(),
+                (requestKey, result) -> {
+                    String action = result.getString(TaskOptionsBottomSheet.RESULT_ACTION);
+                    long taskId = result.getLong(TaskOptionsBottomSheet.RESULT_TASK_ID, -1L);
+                    if (action == null || taskId <= 0) return;
+
+                    Task target = findTaskInCurrentWeek(taskId);
+                    if (TaskOptionsBottomSheet.ACTION_DELETE.equals(action)) {
+                        viewModel.deleteTask(taskId);
+                    } else if (target != null) {
+                        if (TaskOptionsBottomSheet.ACTION_EDIT.equals(action)) {
+                            openEditDialog(target);
+                        } else if (TaskOptionsBottomSheet.ACTION_TOGGLE.equals(action)) {
+                            onTaskStatusChanged(target, !target.isCompletada());
+                        }
+                    }
+                }
+        );
+
         setupFAB(view);
+    }
+
+    @Override
+    public void onDestroyView() {
+        super.onDestroyView();
+        scrollSpeed = 0;
+        isScrolling = false;
+        scrollHandler.removeCallbacksAndMessages(null);
+        cancelHorizontalNav();
+        navHandler.removeCallbacksAndMessages(null);
+        rv = null;
+    }
+
+    @Nullable
+    private Task findTaskInCurrentWeek(long taskId) {
+        List<DayPlan> currentPlan = viewModel.weekPlan.getValue();
+        if (currentPlan == null) return null;
+        for (DayPlan dp : currentPlan) {
+            for (Task t : dp.getTasks()) {
+                if (t.id != null && t.id == taskId) {
+                    return t;
+                }
+            }
+        }
+        return null;
     }
 
     private String formatWeekTitle(int offset) {
@@ -254,7 +300,7 @@ public class WeekFragment extends Fragment implements DayAdapter.OnDayPlanIntera
         LocalDate date = LocalDate.now()
                 .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
                 .plusWeeks(offset);
-        
+
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd/MM");
         return "Semana del " + date.format(formatter);
     }
@@ -303,23 +349,8 @@ public class WeekFragment extends Fragment implements DayAdapter.OnDayPlanIntera
     }
 
     private void showTaskOptionsDialog(Task task) {
-        TaskOptionsBottomSheet bottomSheet = new TaskOptionsBottomSheet(task, new TaskOptionsBottomSheet.OnTaskOptionListener() {
-            @Override
-            public void onEdit(Task task) {
-                openEditDialog(task);
-            }
-
-            @Override
-            public void onToggleStatus(Task task) {
-                onTaskStatusChanged(task, !task.isCompletada());
-            }
-
-            @Override
-            public void onDelete(Task task) {
-                viewModel.deleteTask(task);
-            }
-        });
-        bottomSheet.show(getParentFragmentManager(), "task_options");
+        TaskOptionsBottomSheet.newInstance(task)
+                .show(getParentFragmentManager(), "task_options");
     }
 
     private void openEditDialog(Task task) {

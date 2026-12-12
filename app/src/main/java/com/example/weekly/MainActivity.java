@@ -41,8 +41,16 @@ public class MainActivity extends AppCompatActivity {
     @Inject
     SettingsManager settingsManager;
     
+    private static final String STATE_ACTIVE_TAB_TAG = "active_tab_tag";
+    private static final String TAG_WEEK = "tab_week";
+    private static final String TAG_REMAINS = "tab_remains";
+    private static final String TAG_SPLEET = "tab_spleet";
+    private static final String TAG_PROGRESS = "tab_progress";
+    private static final String TAG_SETTINGS = "tab_settings";
+
     private MainViewModel viewModel;
     private BottomNavigationView navView;
+    private String activeTabTag;
 
     private final ActivityResultLauncher<String> requestPermissionLauncher =
             registerForActivityResult(new ActivityResultContracts.RequestPermission(), isGranted -> {
@@ -57,7 +65,7 @@ public class MainActivity extends AppCompatActivity {
         SplashScreen splashScreen = SplashScreen.installSplashScreen(this);
 
         super.onCreate(savedInstanceState);
-        
+
         // Aplicar el tema guardado (settingsManager ya está inyectado aquí)
         int savedTheme = settingsManager.getAppTheme();
         AppCompatDelegate.setDefaultNightMode(savedTheme);
@@ -69,8 +77,9 @@ public class MainActivity extends AppCompatActivity {
         navView = findViewById(R.id.bottom_navigation);
         navView.setOnItemSelectedListener(this::onNavigationItemSelected);
 
-        // Fragmento inicial (Semana)
-        if (savedInstanceState == null) {
+        if (savedInstanceState != null) {
+            activeTabTag = savedInstanceState.getString(STATE_ACTIVE_TAB_TAG, TAG_WEEK);
+        } else {
             handleIntent(getIntent());
         }
 
@@ -78,6 +87,14 @@ public class MainActivity extends AppCompatActivity {
         com.example.weekly.utils.NotificationHelper.createNotificationChannels(this);
 
         checkNotificationPermission();
+    }
+
+    @Override
+    protected void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (activeTabTag != null) {
+            outState.putString(STATE_ACTIVE_TAB_TAG, activeTabTag);
+        }
     }
 
     @Override
@@ -95,7 +112,7 @@ public class MainActivity extends AppCompatActivity {
                 LocalDate date = Instant.ofEpochMilli(baseTimeMillis)
                         .atZone(ZoneId.systemDefault())
                         .toLocalDate();
-                
+
                 navView.setSelectedItemId(R.id.nav_week);
                 viewModel.navigateToDate(date);
             }
@@ -103,7 +120,7 @@ public class MainActivity extends AppCompatActivity {
             navView.setSelectedItemId(R.id.nav_week);
             viewModel.currentWeek();
             viewModel.toggleDayExpansion(LocalDate.now());
-        } else if (getSupportFragmentManager().findFragmentById(R.id.fragment_container) == null) {
+        } else if (activeTabTag == null) {
             navView.setSelectedItemId(R.id.nav_week);
         }
     }
@@ -118,32 +135,67 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private boolean onNavigationItemSelected(@NonNull MenuItem item) {
-        Fragment fragment = null;
         int id = item.getItemId();
+        String targetTag = null;
 
         if (id == R.id.nav_week) {
-            fragment = new WeekFragment();
+            targetTag = TAG_WEEK;
         } else if (id == R.id.nav_remains) {
-            fragment = new RemainsFragment();
+            targetTag = TAG_REMAINS;
         } else if (id == R.id.nav_spleet) {
-            fragment = new SpleetFragment();
+            targetTag = TAG_SPLEET;
         } else if (id == R.id.nav_progress) {
-            fragment = new ProgressFragment();
+            targetTag = TAG_PROGRESS;
         } else if (id == R.id.nav_settings) {
-            fragment = new SettingsFragment();
+            targetTag = TAG_SETTINGS;
         }
 
-        return loadFragment(fragment);
+        return targetTag != null && switchTab(targetTag);
     }
 
-    private boolean loadFragment(Fragment fragment) {
-        if (fragment != null) {
-            getSupportFragmentManager()
-                    .beginTransaction()
-                    .replace(R.id.fragment_container, fragment)
-                    .commit();
+    private boolean switchTab(@NonNull String targetTag) {
+        if (targetTag.equals(activeTabTag) && getSupportFragmentManager().findFragmentByTag(targetTag) != null) {
             return true;
         }
-        return false;
+
+        androidx.fragment.app.FragmentManager fm = getSupportFragmentManager();
+        androidx.fragment.app.FragmentTransaction tx = fm.beginTransaction();
+
+        if (activeTabTag != null) {
+            Fragment current = fm.findFragmentByTag(activeTabTag);
+            if (current != null && !current.isHidden()) {
+                tx.hide(current);
+            }
+        }
+
+        Fragment target = fm.findFragmentByTag(targetTag);
+        if (target == null) {
+            target = createFragmentForTag(targetTag);
+            if (target == null) return false;
+            tx.add(R.id.fragment_container, target, targetTag);
+        } else {
+            tx.show(target);
+        }
+
+        tx.commit();
+        activeTabTag = targetTag;
+        return true;
+    }
+
+    private Fragment createFragmentForTag(String tag) {
+        switch (tag) {
+            case TAG_WEEK:
+                return new WeekFragment();
+            case TAG_REMAINS:
+                return new RemainsFragment();
+            case TAG_SPLEET:
+                return new SpleetFragment();
+            case TAG_PROGRESS:
+                return new ProgressFragment();
+            case TAG_SETTINGS:
+                return new SettingsFragment();
+            default:
+                return null;
+        }
     }
 }

@@ -90,12 +90,32 @@ public class TimelineBackgroundView extends View {
         invalidate();
     }
 
+    private static final String[] HOUR_LABELS = new String[25];
+    static {
+        for (int i = 0; i < 24; i++) {
+            HOUR_LABELS[i] = String.format(java.util.Locale.US, "%02d:00", i);
+        }
+        HOUR_LABELS[24] = "00:00";
+    }
+
+    private float stroke1Px;
+    private float stroke2Px;
+    private float ghostLabelPadXPx;
+    private float ghostLabelHeightPx;
+    private float nowLabelPadXPx;
+    private float nowLabelHeightPx;
+    private boolean isTickerRunning = false;
+
     private final DateTimeFormatter timeFormatter = DateTimeFormatter.ofPattern("HH:mm");
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable updateTimeRunnable = new Runnable() {
         @Override
         public void run() {
+            if (!shouldTickTime()) {
+                isTickerRunning = false;
+                return;
+            }
             invalidate();
             handler.postDelayed(this, 60000);
         }
@@ -119,14 +139,21 @@ public class TimelineBackgroundView extends View {
 
         int textColor = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY);
 
+        stroke1Px = TimelineMapper.dpToPx(1, getContext());
+        stroke2Px = TimelineMapper.dpToPx(2, getContext());
+        ghostLabelPadXPx = TimelineMapper.dpToPx(10, getContext());
+        ghostLabelHeightPx = TimelineMapper.dpToPx(16, getContext());
+        nowLabelPadXPx = TimelineMapper.dpToPx(12, getContext());
+        nowLabelHeightPx = TimelineMapper.dpToPx(18, getContext());
+
         linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         linePaint.setColor(outlineColor);
-        linePaint.setStrokeWidth(TimelineMapper.dpToPx(1, getContext()));
+        linePaint.setStrokeWidth(stroke1Px);
 
         dashPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         dashPaint.setColor(outlineColor);
         dashPaint.setStyle(Paint.Style.STROKE);
-        dashPaint.setStrokeWidth(TimelineMapper.dpToPx(1, getContext()));
+        dashPaint.setStrokeWidth(stroke1Px);
         dashPaint.setPathEffect(new DashPathEffect(new float[]{10, 10}, 0));
 
         textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -157,8 +184,25 @@ public class TimelineBackgroundView extends View {
         ghostBorderPaint.setStrokeWidth(TimelineMapper.dpToPx(1.5f, getContext()));
     }
 
+    private boolean shouldTickTime() {
+        return isAttachedToWindow() && isShown() && date != null && date.equals(LocalDate.now());
+    }
+
+    private void updateTimeTicker() {
+        if (shouldTickTime()) {
+            if (!isTickerRunning) {
+                isTickerRunning = true;
+                handler.removeCallbacks(updateTimeRunnable);
+                handler.postDelayed(updateTimeRunnable, 60000);
+            }
+        } else if (isTickerRunning) {
+            isTickerRunning = false;
+            handler.removeCallbacks(updateTimeRunnable);
+        }
+    }
 
     public void setTimeRange(float start, float end) {
+        if (this.startHour == start && this.endHour == end) return;
         this.startHour = start;
         this.endHour = end;
         requestLayout();
@@ -167,6 +211,7 @@ public class TimelineBackgroundView extends View {
 
     public void setDate(LocalDate date) {
         this.date = date;
+        updateTimeTicker();
         invalidate();
     }
 
@@ -181,13 +226,20 @@ public class TimelineBackgroundView extends View {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        handler.post(updateTimeRunnable);
+        updateTimeTicker();
     }
 
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        isTickerRunning = false;
         handler.removeCallbacks(updateTimeRunnable);
+    }
+
+    @Override
+    protected void onVisibilityChanged(@androidx.annotation.NonNull View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        updateTimeTicker();
     }
 
     public interface OnTimeSlotDroppedListener {
@@ -217,26 +269,26 @@ public class TimelineBackgroundView extends View {
                     return true;
                 case DragEvent.ACTION_DRAG_LOCATION:
                     dragY = event.getY();
-                    
+
                     LocalTime timeAtPos = calculateTimeFromY(dragY - touchOffsetY);
                     ValidationResult result = validatePosition(timeAtPos, currentDraggingId, currentDraggingDuration);
-                    
+
                     isGhostValid = result.isValid;
                     lastValidatedTime = result.suggestedStart;
                     LocalTime finalTime = result.suggestedStart;
-                    
+
                     // Actualizar Rect del Ghost
                     float top = TimelineMapper.getTopMarginPx(finalTime, startHour, getContext());
                     float height = TimelineMapper.getHeightPx(currentDraggingDuration, getContext());
                     float bottom = top + height;
                     ghostRect.set(labelWidth, top, getWidth(), bottom);
-                    
+
                     // Actualizar color basado en validez
                     int borderColor = isGhostValid ? (primaryColor | 0xFF000000) : (errorColor | 0xFF000000);
                     ghostPaint.setColor(isGhostValid ? primaryColor : errorColor);
                     ghostBorderPaint.setColor(borderColor);
                     ghostBorderPaint.setAlpha(255);
-                    
+
                     invalidate();
                     if (onTimeSlotDroppedListener != null) {
                         onTimeSlotDroppedListener.onDragLocation(v, event);
@@ -295,19 +347,19 @@ public class TimelineBackgroundView extends View {
     public void handleExternalDrag(float relY, LocalTime forcedTime) {
         showGhost = true;
         dragY = relY;
-        
+
         LocalTime timeAtPos = (forcedTime != null) ? forcedTime : calculateTimeFromY(dragY - touchOffsetY);
         ValidationResult result = validatePosition(timeAtPos, currentDraggingId, currentDraggingDuration);
-        
+
         isGhostValid = result.isValid;
         lastValidatedTime = result.suggestedStart;
         LocalTime finalTime = result.suggestedStart;
-        
+
         float top = TimelineMapper.getTopMarginPx(finalTime, startHour, getContext());
         float height = TimelineMapper.getHeightPx(currentDraggingDuration, getContext());
         float bottom = top + height;
         ghostRect.set(labelWidth, top, getWidth(), bottom);
-        
+
         invalidate();
     }
 
@@ -317,6 +369,7 @@ public class TimelineBackgroundView extends View {
     }
 
     public void hideGhost() {
+        if (!showGhost && currentDraggingId == -1) return;
         showGhost = false;
         currentDraggingId = -1;
         invalidate();
@@ -324,62 +377,71 @@ public class TimelineBackgroundView extends View {
 
     private ValidationResult validatePosition(LocalTime start, long taskId, int durationMinutes) {
         if (start == null) return new ValidationResult(false, LocalTime.of(9, 0));
-        
+
         int totalMinutes = start.getHour() * 60 + start.getMinute();
         LocalTime suggestedStart = findNearestValidSlot(totalMinutes, durationMinutes, taskId);
-        
+
         if (suggestedStart == null) {
             // Caso extremo: No cabe en ningún sitio. Usar el snap original pero marcado como inválido.
             int snappedTotalMinutes = Math.round(totalMinutes / 5f) * 5;
             snappedTotalMinutes = Math.max(0, Math.min(1440 - durationMinutes, snappedTotalMinutes));
             return new ValidationResult(false, LocalTime.of(snappedTotalMinutes / 60, snappedTotalMinutes % 60));
         }
-        
+
         return new ValidationResult(true, suggestedStart);
     }
 
+    /**
+     * Búsqueda radial desde el múltiplo de 5 min más cercano a targetMin.
+     * Resuelve en O(1) cuando el hueco objetivo está libre en lugar de recorrer todo el día (288 slots).
+     */
     private LocalTime findNearestValidSlot(int targetMin, int duration, long taskId) {
-        int bestMin = -1;
-        int minDistance = Integer.MAX_VALUE;
+        int maxStart = 1440 - duration;
+        if (maxStart < 0) return null;
 
-        // Buscamos en todo el día (pasos de 5 min) el hueco más cercano
-        for (int m = 0; m <= 1440 - duration; m += 5) {
-            if (canFitMin(m, duration, taskId)) {
-                int dist = Math.abs(m - targetMin);
-                if (dist < minDistance) {
-                    minDistance = dist;
-                    bestMin = m;
-                    if (dist == 0) break; // Encontrado hueco exacto
-                }
-            }
+        int snapped = Math.round(targetMin / 5f) * 5;
+        snapped = Math.max(0, Math.min(maxStart, snapped));
+
+        if (canFitMin(snapped, duration, taskId)) {
+            return LocalTime.of(snapped / 60, snapped % 60);
         }
 
-        if (bestMin == -1) return null;
-        return LocalTime.of(bestMin / 60, bestMin % 60);
+        // Búsqueda en espiral hacia ambos lados, priorizando el candidato más cercano a targetMin
+        int maxDelta = Math.max(snapped, maxStart - snapped);
+        boolean preferUp = targetMin >= snapped;
+
+        for (int delta = 5; delta <= maxDelta; delta += 5) {
+            int first = preferUp ? snapped + delta : snapped - delta;
+            int second = preferUp ? snapped - delta : snapped + delta;
+
+            if (first >= 0 && first <= maxStart && canFitMin(first, duration, taskId)) {
+                return LocalTime.of(first / 60, first % 60);
+            }
+            if (second >= 0 && second <= maxStart && canFitMin(second, duration, taskId)) {
+                return LocalTime.of(second / 60, second % 60);
+            }
+        }
+        return null;
     }
 
     private boolean canFitMin(int startMin, int duration, long taskId) {
         int endMin = startMin + duration;
-        
-        for (TaskSlot slot : existingTasks) {
+
+        for (int i = 0, size = existingTasks.size(); i < size; i++) {
+            TaskSlot slot = existingTasks.get(i);
             if (slot.id == taskId) continue;
-            
+
             int slotStartMin = slot.start.getHour() * 60 + slot.start.getMinute();
             int slotEndMin = (slot.end.equals(LocalTime.MIDNIGHT)) ? 1440 : (slot.end.getHour() * 60 + slot.end.getMinute());
-            
+
             if (startMin < slotEndMin && endMin > slotStartMin) return false;
         }
         return true;
     }
 
-    private boolean canFit(LocalTime start, int duration, long taskId) {
-        int startMin = start.getHour() * 60 + start.getMinute();
-        return canFitMin(startMin, duration, taskId);
-    }
-
     private static class ValidationResult {
-        boolean isValid;
-        LocalTime suggestedStart;
+        final boolean isValid;
+        final LocalTime suggestedStart;
 
         ValidationResult(boolean isValid, LocalTime suggestedStart) {
             this.isValid = isValid;
@@ -388,11 +450,11 @@ public class TimelineBackgroundView extends View {
     }
 
     private LocalTime calculateTimeFromY(float y) {
-        float totalMinutes = (y / (float)hourHeight) * 60f;
+        float totalMinutes = (y / (float) hourHeight) * 60f;
         float startMinutes = startHour * 60f;
         float finalMinutes = startMinutes + totalMinutes;
-        
-        int totalMinInt = Math.max(0, Math.min(1439, (int)finalMinutes));
+
+        int totalMinInt = Math.max(0, Math.min(1439, (int) finalMinutes));
         return LocalTime.of(totalMinInt / 60, totalMinInt % 60);
     }
 
@@ -404,8 +466,8 @@ public class TimelineBackgroundView extends View {
 
     private void drawGhostTimeLabel(Canvas canvas, String timeText, float y, int color) {
         float textWidth = indicatorTextPaint.measureText(timeText);
-        float rectW = textWidth + TimelineMapper.dpToPx(10, getContext());
-        float rectH = TimelineMapper.dpToPx(16, getContext());
+        float rectW = textWidth + ghostLabelPadXPx;
+        float rectH = ghostLabelHeightPx;
 
         indicatorRect.set(labelWidth - rectW - labelPadding / 2f, y - rectH / 2f, labelWidth - labelPadding / 2f, y + rectH / 2f);
         int oldColor = indicatorBgPaint.getColor();
@@ -419,28 +481,26 @@ public class TimelineBackgroundView extends View {
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         try {
-            // Asegurar que linePaint esté reseteado al inicio de cada frame para evitar fugas de estado
+            // Resetear linePaint usando dimensiones pre-cacheadas (cero alocaciones en onDraw)
             linePaint.setColor(outlineColor);
-            linePaint.setStrokeWidth(TimelineMapper.dpToPx(1, getContext()));
+            linePaint.setStrokeWidth(stroke1Px);
 
-            float labelWidth = this.labelWidth;
-            
+            float width = getWidth();
+            float textYOffset = textPaint.getTextSize() / 3f;
+
             // Líneas de Hora
-            for (int i = (int)Math.floor(startHour); i <= (int)Math.ceil(endHour); i++) {
+            int firstHour = Math.max(0, (int) Math.floor(startHour));
+            int lastHour = Math.min(24, (int) Math.ceil(endHour));
+            for (int i = firstHour; i <= lastHour; i++) {
                 float y = (i - startHour) * hourHeight;
-                
-                canvas.drawLine(labelWidth, y, getWidth(), y, linePaint);
-                
-                // Etiquetas de hora (solo horas enteras)
-                if (i >= 0 && i <= 24) {
-                    String label = String.format("%02d:00", i == 24 ? 0 : i);
-                    canvas.drawText(label, labelWidth - labelPadding, y + (textPaint.getTextSize() / 3), textPaint);
-                }
+
+                canvas.drawLine(labelWidth, y, width, y, linePaint);
+                canvas.drawText(HOUR_LABELS[i], labelWidth - labelPadding, y + textYOffset, textPaint);
 
                 // Línea de media hora
                 if (i < 24 && (i + 0.5f) <= endHour) {
                     float midY = y + (hourHeight / 2f);
-                    canvas.drawLine(labelWidth, midY, getWidth(), midY, dashPaint);
+                    canvas.drawLine(labelWidth, midY, width, midY, dashPaint);
                 }
             }
 
@@ -450,22 +510,22 @@ public class TimelineBackgroundView extends View {
                 float nowHourFloat = now.getHour() + (now.getMinute() / 60f);
                 if (nowHourFloat >= startHour && nowHourFloat <= endHour) {
                     float nowY = (nowHourFloat - startHour) * hourHeight;
-                    
+
                     linePaint.setColor(indicatorBgPaint.getColor());
-                    linePaint.setStrokeWidth(TimelineMapper.dpToPx(2, getContext()));
-                    canvas.drawLine(labelWidth, nowY, getWidth(), nowY, linePaint);
-                    
+                    linePaint.setStrokeWidth(stroke2Px);
+                    canvas.drawLine(labelWidth, nowY, width, nowY, linePaint);
+
                     String nowText = now.format(timeFormatter);
                     float textWidth = indicatorTextPaint.measureText(nowText);
-                    float rectW = textWidth + TimelineMapper.dpToPx(12, getContext());
-                    float rectH = TimelineMapper.dpToPx(18, getContext());
-                    
-                    indicatorRect.set(labelWidth - rectW - labelPadding/2, nowY - rectH/2, labelWidth - labelPadding/2, nowY + rectH/2);
-                    canvas.drawRoundRect(indicatorRect, rectH/2, rectH/2, indicatorBgPaint);
-                    canvas.drawText(nowText, indicatorRect.centerX(), nowY + (indicatorTextPaint.getTextSize()/3), indicatorTextPaint);
-                    
-                    linePaint.setColor(outlineColor); // Reset a color original
-                    linePaint.setStrokeWidth(TimelineMapper.dpToPx(1, getContext()));
+                    float rectW = textWidth + nowLabelPadXPx;
+                    float rectH = nowLabelHeightPx;
+
+                    indicatorRect.set(labelWidth - rectW - labelPadding / 2f, nowY - rectH / 2f, labelWidth - labelPadding / 2f, nowY + rectH / 2f);
+                    canvas.drawRoundRect(indicatorRect, rectH / 2f, rectH / 2f, indicatorBgPaint);
+                    canvas.drawText(nowText, indicatorRect.centerX(), nowY + (indicatorTextPaint.getTextSize() / 3f), indicatorTextPaint);
+
+                    linePaint.setColor(outlineColor);
+                    linePaint.setStrokeWidth(stroke1Px);
                 }
             }
 
@@ -473,21 +533,20 @@ public class TimelineBackgroundView extends View {
             if (showGhost) {
                 int baseColor = isGhostValid ? primaryColor : errorColor;
                 int borderColor = isGhostValid ? (primaryColor | 0xFF000000) : (errorColor | 0xFF000000);
-                
+
                 ghostPaint.setColor(baseColor);
                 ghostBorderPaint.setColor(borderColor);
 
                 canvas.drawRoundRect(ghostRect, cornerRadius, cornerRadius, ghostPaint);
                 canvas.drawRoundRect(ghostRect, cornerRadius, cornerRadius, ghostBorderPaint);
-                
-                // Línea de guía superior para precisión
-                linePaint.setColor(borderColor);
-                linePaint.setStrokeWidth(TimelineMapper.dpToPx(1, getContext()));
-                canvas.drawLine(labelWidth, ghostRect.top, getWidth(), ghostRect.top, linePaint);
-                // Línea de guía inferior para visualizar el bloque completo
-                canvas.drawLine(labelWidth, ghostRect.bottom, getWidth(), ghostRect.bottom, linePaint);
 
-                // Etiquetas de hora (Inicio y Fin) para mayor precisión al soltar
+                // Líneas de guía superior e inferior
+                linePaint.setColor(borderColor);
+                linePaint.setStrokeWidth(stroke1Px);
+                canvas.drawLine(labelWidth, ghostRect.top, width, ghostRect.top, linePaint);
+                canvas.drawLine(labelWidth, ghostRect.bottom, width, ghostRect.bottom, linePaint);
+
+                // Etiquetas de hora (Inicio y Fin)
                 LocalTime startTime = getTimeAtPosition(ghostRect.top);
                 int duration = currentDraggingDuration;
                 LocalTime endTime;
@@ -496,13 +555,12 @@ public class TimelineBackgroundView extends View {
                 } else {
                     endTime = startTime.plusMinutes(duration);
                 }
-                
+
                 drawGhostTimeLabel(canvas, startTime.format(timeFormatter), ghostRect.top, borderColor);
                 drawGhostTimeLabel(canvas, endTime.format(timeFormatter), ghostRect.bottom, borderColor);
 
-                // Restaurar linePaint para que en el siguiente frame (sin ghost) las líneas vuelvan a ser normales
                 linePaint.setColor(outlineColor);
-                linePaint.setStrokeWidth(TimelineMapper.dpToPx(1, getContext()));
+                linePaint.setStrokeWidth(stroke1Px);
             }
         } catch (Exception e) {
             Log.e("TimelineBackgroundView", "Error in onDraw rendering", e);
