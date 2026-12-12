@@ -1,9 +1,16 @@
 package com.example.weekly.data.local.entities;
 
 import androidx.room.Entity;
+import androidx.room.Index;
 import androidx.room.PrimaryKey;
 
-@Entity(tableName = "tasks")
+@Entity(
+        tableName = "tasks",
+        indices = {
+                @Index({"isTemplate", "deadline"}),
+                @Index({"isTemplate", "isCompleted", "isEvent"})
+        }
+)
 public class TaskEntity {
     @PrimaryKey(autoGenerate = true)
     public Long id;

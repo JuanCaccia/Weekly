@@ -147,26 +147,36 @@ public class SpleetFragment extends Fragment {
             hideKeyboard(v);
             return true;
         });
+
+        getParentFragmentManager().setFragmentResultListener(
+                ApplySpleetBottomSheet.REQUEST_KEY,
+                getViewLifecycleOwner(),
+                (requestKey, result) -> {
+                    String option = result.getString(ApplySpleetBottomSheet.RESULT_OPTION);
+                    if (ApplySpleetBottomSheet.OPTION_THIS_WEEK.equals(option)) {
+                        viewModel.applyToDate(LocalDate.now());
+                    } else if (ApplySpleetBottomSheet.OPTION_NEXT_WEEK.equals(option)) {
+                        viewModel.applyToDate(LocalDate.now().with(TemporalAdjusters.next(DayOfWeek.MONDAY)));
+                    } else if (ApplySpleetBottomSheet.OPTION_CUSTOM_DATE.equals(option)) {
+                        showDatePicker();
+                    }
+                }
+        );
+
+        getParentFragmentManager().setFragmentResultListener(
+                SpleetOptionsBottomSheet.REQUEST_KEY,
+                getViewLifecycleOwner(),
+                (requestKey, result) -> {
+                    if (result.getBoolean(SpleetOptionsBottomSheet.RESULT_DELETE, false)) {
+                        viewModel.deleteCurrentSpleet();
+                    }
+                }
+        );
     }
 
     private void showApplyOptions() {
-        ApplySpleetBottomSheet bottomSheet = new ApplySpleetBottomSheet(new ApplySpleetBottomSheet.OnApplyOptionListener() {
-            @Override
-            public void onApplyThisWeek() {
-                viewModel.applyToDate(LocalDate.now());
-            }
-
-            @Override
-            public void onApplyNextWeek() {
-                viewModel.applyToDate(LocalDate.now().with(TemporalAdjusters.next(DayOfWeek.MONDAY)));
-            }
-
-            @Override
-            public void onSelectCustomDate() {
-                showDatePicker();
-            }
-        });
-        bottomSheet.show(getParentFragmentManager(), "apply_spleet_options");
+        ApplySpleetBottomSheet.newInstance()
+                .show(getParentFragmentManager(), "apply_spleet_options");
     }
 
     private void showDatePicker() {
@@ -179,14 +189,14 @@ public class SpleetFragment extends Fragment {
             LocalDate selectedDate = Instant.ofEpochMilli(selection)
                     .atZone(ZoneId.of("UTC"))
                     .toLocalDate();
-            
+
             // Ajustar al lunes de esa semana para mostrar feedback al usuario
             LocalDate monday = selectedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
             LocalDate sunday = monday.plusDays(6);
-            
+
             DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd/MM");
             String weekRange = monday.format(fmt) + " al " + sunday.format(fmt);
-            
+
             Toast.makeText(getContext(), "Aplicando a la semana del " + weekRange, Toast.LENGTH_LONG).show();
 
             viewModel.applyToDate(selectedDate);
@@ -196,10 +206,8 @@ public class SpleetFragment extends Fragment {
     }
 
     private void showSpleetOptions() {
-        SpleetOptionsBottomSheet bottomSheet = new SpleetOptionsBottomSheet(editSpleetName.getText().toString(), () -> {
-            viewModel.deleteCurrentSpleet();
-        });
-        bottomSheet.show(getParentFragmentManager(), "spleet_options");
+        SpleetOptionsBottomSheet.newInstance(editSpleetName.getText().toString())
+                .show(getParentFragmentManager(), "spleet_options");
     }
 
     private void updateTitle(Long currentId, List<SpleetHeader> headers) {
@@ -224,16 +232,16 @@ public class SpleetFragment extends Fragment {
     }
 
     public static class ApplySpleetBottomSheet extends BottomSheetDialogFragment {
-        public interface OnApplyOptionListener {
-            void onApplyThisWeek();
-            void onApplyNextWeek();
-            void onSelectCustomDate();
-        }
+        public static final String REQUEST_KEY = "apply_spleet_result";
+        public static final String RESULT_OPTION = "option";
+        public static final String OPTION_THIS_WEEK = "this_week";
+        public static final String OPTION_NEXT_WEEK = "next_week";
+        public static final String OPTION_CUSTOM_DATE = "custom_date";
 
-        private final OnApplyOptionListener listener;
+        public ApplySpleetBottomSheet() {}
 
-        public ApplySpleetBottomSheet(OnApplyOptionListener listener) {
-            this.listener = listener;
+        public static ApplySpleetBottomSheet newInstance() {
+            return new ApplySpleetBottomSheet();
         }
 
         @Nullable
@@ -245,28 +253,32 @@ public class SpleetFragment extends Fragment {
         @Override
         public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
             super.onViewCreated(view, savedInstanceState);
-            view.findViewById(R.id.btnApplyThisWeek).setOnClickListener(v -> {
-                listener.onApplyThisWeek();
-                dismiss();
-            });
-            view.findViewById(R.id.btnApplyNextWeek).setOnClickListener(v -> {
-                listener.onApplyNextWeek();
-                dismiss();
-            });
-            view.findViewById(R.id.btnSelectStartDate).setOnClickListener(v -> {
-                listener.onSelectCustomDate();
-                dismiss();
-            });
+            view.findViewById(R.id.btnApplyThisWeek).setOnClickListener(v -> sendAndDismiss(OPTION_THIS_WEEK));
+            view.findViewById(R.id.btnApplyNextWeek).setOnClickListener(v -> sendAndDismiss(OPTION_NEXT_WEEK));
+            view.findViewById(R.id.btnSelectStartDate).setOnClickListener(v -> sendAndDismiss(OPTION_CUSTOM_DATE));
+        }
+
+        private void sendAndDismiss(String option) {
+            Bundle result = new Bundle();
+            result.putString(RESULT_OPTION, option);
+            getParentFragmentManager().setFragmentResult(REQUEST_KEY, result);
+            dismiss();
         }
     }
 
     public static class SpleetOptionsBottomSheet extends BottomSheetDialogFragment {
-        private final String name;
-        private final Runnable onDelete;
+        public static final String REQUEST_KEY = "spleet_delete_result";
+        public static final String RESULT_DELETE = "delete";
+        private static final String ARG_NAME = "arg_name";
 
-        public SpleetOptionsBottomSheet(String name, Runnable onDelete) {
-            this.name = name;
-            this.onDelete = onDelete;
+        public SpleetOptionsBottomSheet() {}
+
+        public static SpleetOptionsBottomSheet newInstance(String name) {
+            SpleetOptionsBottomSheet sheet = new SpleetOptionsBottomSheet();
+            Bundle args = new Bundle();
+            args.putString(ARG_NAME, name);
+            sheet.setArguments(args);
+            return sheet;
         }
 
         @Nullable
@@ -278,9 +290,12 @@ public class SpleetFragment extends Fragment {
         @Override
         public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
             super.onViewCreated(view, savedInstanceState);
-            ((TextView)view.findViewById(R.id.textSpleetName)).setText(name);
+            String name = getArguments() != null ? getArguments().getString(ARG_NAME, "") : "";
+            ((TextView) view.findViewById(R.id.textSpleetName)).setText(name);
             view.findViewById(R.id.btnDeleteSpleet).setOnClickListener(v -> {
-                onDelete.run();
+                Bundle result = new Bundle();
+                result.putBoolean(RESULT_DELETE, true);
+                getParentFragmentManager().setFragmentResult(REQUEST_KEY, result);
                 dismiss();
             });
         }

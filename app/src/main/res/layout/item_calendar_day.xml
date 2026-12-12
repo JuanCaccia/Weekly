@@ -28,15 +28,10 @@
             android:textColor="@color/text_primary_light" />
     </FrameLayout>
 
-    <GridLayout
+    <com.example.weekly.ui.views.CalendarDotsView
         android:id="@+id/containerDots"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:columnCount="4"
-        android:layout_marginTop="2dp"
-        android:alignmentMode="alignBounds"
-        android:useDefaultMargins="false">
-        <!-- Dots will be added programmatically -->
-    </GridLayout>
+        android:layout_marginTop="2dp" />
 
 </LinearLayout>

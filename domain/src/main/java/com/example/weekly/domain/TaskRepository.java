@@ -12,7 +12,9 @@ import java.util.Optional;
  */
 public interface TaskRepository {
     Task save(Task task);
+    List<Task> saveAll(List<Task> tasks);
     void deleteById(Long id);
+    void deleteAllByIds(List<Long> ids);
     Optional<Task> findById(Long id);
     List<Task> findAll();
     

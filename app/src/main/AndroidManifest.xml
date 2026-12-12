@@ -38,11 +38,6 @@
         </receiver>
 
         <receiver
-            android:name=".receivers.SnoozeReceiver"
-            android:enabled="true"
-            android:exported="false" />
-
-        <receiver
             android:name=".receivers.BootReceiver"
             android:enabled="true"
             android:exported="false">

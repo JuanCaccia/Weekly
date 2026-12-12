@@ -5,19 +5,19 @@ import android.content.Context;
 import androidx.room.Room;
 
 import com.example.weekly.data.local.AppDatabase;
-import com.example.weekly.data.local.dao.EventDao;
 import com.example.weekly.data.local.dao.SpleetHeaderDao;
 import com.example.weekly.data.local.dao.SpleetTaskDao;
 import com.example.weekly.data.local.dao.TaskDao;
 import com.example.weekly.data.local.dao.TaskReminderDao;
-import com.example.weekly.data.repositories.RoomEventRepository;
 import com.example.weekly.data.repositories.RoomSpleetRepository;
 import com.example.weekly.data.repositories.RoomTaskRepository;
-import com.example.weekly.domain.EventRepository;
 import com.example.weekly.domain.HeatmapService;
 import com.example.weekly.domain.SpleetEngine;
 import com.example.weekly.domain.SpleetRepository;
 import com.example.weekly.domain.TaskRepository;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import javax.inject.Singleton;
 
@@ -33,13 +33,19 @@ public class DataModule {
 
     @Provides
     @Singleton
+    public static ExecutorService provideIoExecutor() {
+        return Executors.newFixedThreadPool(2);
+    }
+
+    @Provides
+    @Singleton
     public static AppDatabase provideDatabase(@ApplicationContext Context context) {
         return Room.databaseBuilder(
                 context,
                 AppDatabase.class,
                 "weekly_db"
         )
-        .fallbackToDestructiveMigration()
+        .addMigrations(AppDatabase.MIGRATION_16_17)
         .build();
     }
 
@@ -54,11 +60,6 @@ public class DataModule {
     }
 
     @Provides
-    public static EventDao provideEventDao(AppDatabase database) {
-        return database.eventDao();
-    }
-
-    @Provides
     public static SpleetTaskDao provideSpleetTaskDao(AppDatabase database) {
         return database.spleetTaskDao();
     }
@@ -70,14 +71,12 @@ public class DataModule {
 
     @Provides
     @Singleton
-    public static TaskRepository provideTaskRepository(TaskDao taskDao, TaskReminderDao taskReminderDao) {
-        return new RoomTaskRepository(taskDao, taskReminderDao);
-    }
-
-    @Provides
-    @Singleton
-    public static EventRepository provideEventRepository(EventDao eventDao) {
-        return new RoomEventRepository(eventDao);
+    public static TaskRepository provideTaskRepository(
+            AppDatabase database,
+            TaskDao taskDao,
+            TaskReminderDao taskReminderDao
+    ) {
+        return new RoomTaskRepository(database, taskDao, taskReminderDao);
     }
 
     @Provides

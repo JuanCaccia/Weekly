@@ -27,18 +27,22 @@ public class BootReceiver extends BroadcastReceiver {
     @Inject
     TaskAlarmScheduler alarmScheduler;
 
+    @Inject
+    java.util.concurrent.ExecutorService ioExecutor;
+
     @Override
     public void onReceive(Context context, Intent intent) {
         if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction()) ||
             "android.intent.action.QUICKBOOT_POWERON".equals(intent.getAction())) {
-            
+
             Log.d(TAG, "Reinicio detectado. Reprogramando todas las alarmas futuras...");
-            reprogramAlarms();
+            PendingResult pendingResult = goAsync();
+            reprogramAlarms(pendingResult);
         }
     }
 
-    private void reprogramAlarms() {
-        new Thread(() -> {
+    private void reprogramAlarms(PendingResult pendingResult) {
+        ioExecutor.execute(() -> {
             try {
                 // Obtenemos todas las tareas
                 List<Task> allTasks = repository.findAll();
@@ -46,12 +50,7 @@ public class BootReceiver extends BroadcastReceiver {
 
                 int count = 0;
                 for (Task task : allTasks) {
-                    // Solo reprogramamos si:
-                    // 1. No está completada
-                    // 2. Tiene un deadline
-                    // 3. El trigger de la alarma es posterior a 'ahora'
                     if (!task.isCompletada() && task.getDeadline() != null) {
-                        
                         LocalDateTime triggerTime;
                         if (task.isHasTimeBlock() && task.getStartTime() != null) {
                             triggerTime = LocalDateTime.of(task.getDeadline().toLocalDate(), task.getStartTime());
@@ -68,7 +67,9 @@ public class BootReceiver extends BroadcastReceiver {
                 Log.d(TAG, "Se han reprogramado " + count + " alarmas futuras.");
             } catch (Exception e) {
                 Log.e(TAG, "Error al reprogramar alarmas tras el reinicio", e);
+            } finally {
+                pendingResult.finish();
             }
-        }).start();
+        });
     }
 }
