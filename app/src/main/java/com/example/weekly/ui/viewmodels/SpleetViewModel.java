@@ -1,6 +1,8 @@
 package com.example.weekly.ui.viewmodels;
 
 import android.app.Application;
+import android.os.Handler;
+import android.os.Looper;
 
 import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.LiveData;
@@ -17,14 +19,12 @@ import com.example.weekly.domain.TimeSlot;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
-import java.time.LocalTime;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import javax.inject.Inject;
@@ -35,7 +35,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel;
 public class SpleetViewModel extends AndroidViewModel {
     private final SpleetRepository repository;
     private final ProjectWeekUseCase projectWeekUseCase;
-    private final ExecutorService executorService = Executors.newSingleThreadExecutor();
+    private final ExecutorService executorService;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final CollisionDetector collisionDetector = new CollisionDetector();
 
     private final MutableLiveData<Long> _currentHeaderId = new MutableLiveData<>();
@@ -51,10 +52,16 @@ public class SpleetViewModel extends AndroidViewModel {
     public LiveData<List<String>> collisionNotifications = _collisionNotifications;
 
     @Inject
-    public SpleetViewModel(Application application, SpleetRepository repository, ProjectWeekUseCase projectWeekUseCase) {
+    public SpleetViewModel(
+            Application application,
+            SpleetRepository repository,
+            ProjectWeekUseCase projectWeekUseCase,
+            ExecutorService executorService
+    ) {
         super(application);
         this.repository = repository;
         this.projectWeekUseCase = projectWeekUseCase;
+        this.executorService = executorService;
 
         this.allHeaders = repository.findAllHeadersLive();
         this.spleetTasks = Transformations.switchMap(_currentHeaderId, headerId -> {
@@ -70,7 +77,6 @@ public class SpleetViewModel extends AndroidViewModel {
             if (!headers.isEmpty()) {
                 _currentHeaderId.postValue(headers.get(0).id);
             } else {
-                // Crear uno por defecto si no hay ninguno
                 ensureDefaultHeader();
             }
         });
@@ -106,7 +112,7 @@ public class SpleetViewModel extends AndroidViewModel {
             SpleetHeader toDelete = headers.stream().filter(h -> h.id.equals(idToDelete)).findFirst().orElse(null);
             if (toDelete != null) {
                 repository.deleteHeader(toDelete);
-                
+
                 // Si borramos el actual, buscar otro para seleccionar
                 if (Objects.equals(idToDelete, _currentHeaderId.getValue())) {
                     List<SpleetHeader> remaining = repository.findAllHeaders();
@@ -139,20 +145,29 @@ public class SpleetViewModel extends AndroidViewModel {
         executorService.execute(() -> repository.save(task));
     }
 
-    public boolean checkCollision(LocalTime start, LocalTime end, int dayOfWeek, Long excludeId) {
-        try {
-            Future<Boolean> future = executorService.submit(() -> {
-                List<SpleetTask> allTasksInHeader = repository.findByHeader(_currentHeaderId.getValue());
+    /**
+     * Valida colisiones y guarda una SpleetTask de forma atómica sin bloquear el hilo principal.
+     */
+    public void validateAndSaveSpleetTask(SpleetTask task, Long excludeId, Consumer<Boolean> onResult) {
+        Long headerId = _currentHeaderId.getValue();
+        task.spleetHeaderId = headerId;
+        executorService.execute(() -> {
+            if (task.hasTimeBlock && task.startTime != null && task.endTime != null && headerId != null) {
+                List<SpleetTask> allTasksInHeader = repository.findByHeader(headerId);
                 List<TimeSlot> slots = allTasksInHeader.stream()
-                        .filter(t -> t.dayOfWeek == dayOfWeek && !Objects.equals(t.id, excludeId) && t.hasTimeBlock)
+                        .filter(t -> Objects.equals(t.dayOfWeek, task.dayOfWeek)
+                                && !Objects.equals(t.id, excludeId)
+                                && t.hasTimeBlock)
                         .map(t -> (TimeSlot) t)
                         .collect(Collectors.toList());
-                return collisionDetector.hasCollision(start, end, slots);
-            });
-            return future.get();
-        } catch (Exception e) {
-            return false;
-        }
+                if (collisionDetector.hasCollision(task.startTime, task.endTime, slots)) {
+                    mainHandler.post(() -> onResult.accept(false));
+                    return;
+                }
+            }
+            repository.save(task);
+            mainHandler.post(() -> onResult.accept(true));
+        });
     }
 
     public void deleteSpleetTask(SpleetTask task) {
@@ -166,7 +181,7 @@ public class SpleetViewModel extends AndroidViewModel {
     public void applyToDate(LocalDate referenceDate) {
         // Aseguramos que siempre se proyecte desde el Lunes de la semana seleccionada
         LocalDate targetMonday = referenceDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-        
+
         executorService.execute(() -> {
             List<SpleetTask> currentTemplate = repository.findByHeader(_currentHeaderId.getValue());
             if (!currentTemplate.isEmpty()) {
@@ -194,11 +209,5 @@ public class SpleetViewModel extends AndroidViewModel {
     public void clearProjectionState() {
         _lastProjectedTasks.setValue(null);
         _collisionNotifications.setValue(null);
-    }
-
-    @Override
-    protected void onCleared() {
-        super.onCleared();
-        executorService.shutdown();
     }
 }

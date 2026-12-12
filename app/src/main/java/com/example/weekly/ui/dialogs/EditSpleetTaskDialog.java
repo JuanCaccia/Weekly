@@ -178,30 +178,25 @@ public class EditSpleetTaskDialog extends BottomSheetDialogFragment {
                 return;
             }
 
-            if (switchTimeBlock.isChecked()) {
-                if (!startTime.isBefore(endTime)) {
+            boolean hasTimeBlock = switchTimeBlock.isChecked();
+            if (hasTimeBlock) {
+                boolean validRange = endTime.equals(LocalTime.MIDNIGHT) || startTime.isBefore(endTime);
+                if (!validRange) {
                     Toast.makeText(getContext(), "La hora de inicio debe ser anterior a la de fin", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                if (viewModel.checkCollision(startTime, endTime, selectedDay, editingTaskId)) {
-                    Toast.makeText(getContext(), "¡Atención! Este horario ya está ocupado en tu semana ideal", Toast.LENGTH_SHORT).show();
                     return;
                 }
             }
 
             boolean isEvent = toggleGroup.getCheckedButtonId() == R.id.btnTypeEvent;
-            Priority priority = null;
-            if (!isEvent) {
-                priority = getSelectedPriority(chipGroupPriority);
-            }
+            Priority priority = isEvent ? null : getSelectedPriority(chipGroupPriority);
 
-            SpleetTask task = editingTask != null ? editingTask : new SpleetTask();
+            SpleetTask task = editingTask != null ? new SpleetTask(editingTask) : new SpleetTask();
             task.title = title;
             task.dayOfWeek = selectedDay;
             task.priority = priority;
             task.isEvent = isEvent;
             task.isImportant = false;
-            task.hasTimeBlock = switchTimeBlock.isChecked();
+            task.hasTimeBlock = hasTimeBlock;
             if (task.hasTimeBlock) {
                 task.startTime = startTime;
                 task.endTime = endTime;
@@ -210,8 +205,16 @@ public class EditSpleetTaskDialog extends BottomSheetDialogFragment {
                 task.endTime = null;
             }
 
-            viewModel.saveSpleetTask(task);
-            dismiss();
+            btnSave.setEnabled(false);
+            viewModel.validateAndSaveSpleetTask(task, editingTaskId, saved -> {
+                if (!isAdded()) return;
+                if (saved) {
+                    dismiss();
+                } else {
+                    btnSave.setEnabled(true);
+                    Toast.makeText(getContext(), "¡Atención! Este horario ya está ocupado en tu semana ideal", Toast.LENGTH_SHORT).show();
+                }
+            });
         });
 
         btnDelete.setOnClickListener(v -> {

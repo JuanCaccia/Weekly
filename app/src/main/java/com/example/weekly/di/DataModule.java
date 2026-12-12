@@ -16,6 +16,9 @@ import com.example.weekly.domain.SpleetEngine;
 import com.example.weekly.domain.SpleetRepository;
 import com.example.weekly.domain.TaskRepository;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 import javax.inject.Singleton;
 
 import dagger.Module;
@@ -27,6 +30,12 @@ import dagger.hilt.components.SingletonComponent;
 @Module
 @InstallIn(SingletonComponent.class)
 public class DataModule {
+
+    @Provides
+    @Singleton
+    public static ExecutorService provideIoExecutor() {
+        return Executors.newFixedThreadPool(2);
+    }
 
     @Provides
     @Singleton

@@ -31,26 +31,35 @@ public class TaskAlarmScheduler {
     private static final String TAG = "TaskAlarmScheduler";
     private final Context context;
     private final TaskRepository repository;
+    private final SettingsManager settingsManager;
+    private final java.util.concurrent.ExecutorService ioExecutor;
     private final DateTimeFormatter timeFormatter = DateTimeFormatter.ofPattern("HH:mm");
 
     @Inject
-    public TaskAlarmScheduler(@ApplicationContext Context context, TaskRepository repository) {
+    public TaskAlarmScheduler(
+            @ApplicationContext Context context,
+            TaskRepository repository,
+            SettingsManager settingsManager,
+            java.util.concurrent.ExecutorService ioExecutor
+    ) {
         this.context = context;
         this.repository = repository;
+        this.settingsManager = settingsManager;
+        this.ioExecutor = ioExecutor;
     }
 
     /**
      * Programa todas las alarmas para una tarea (basado en sus recordatorios).
      */
     public void scheduleTaskAlarms(Task task) {
-        if (task.id == null || task.isCompletada()) return;
+        if (task.id == null) return;
+
+        // Siempre cancelamos alarmas previas para esta tarea (incluso si fue marcada completada)
+        cancelAlarms(task);
+        if (task.isCompletada()) return;
 
         Log.d(TAG, "Iniciando programación de alarmas para Tarea ID: " + task.id + " (" + task.titulo + ")");
 
-        // Primero cancelamos alarmas previas para esta tarea
-        cancelAlarms(task);
-
-        SettingsManager settingsManager = new SettingsManager(context);
         if (!settingsManager.areGlobalNotificationsEnabled()) {
             Log.d(TAG, "Notificaciones globales desactivadas. Abortando programación para ID: " + task.id);
             return;
@@ -256,22 +265,21 @@ public class TaskAlarmScheduler {
     }
 
     public void cancelAllAlarms() {
-        new Thread(() -> {
+        ioExecutor.execute(() -> {
             Log.d(TAG, "Iniciando cancelación masiva de alarmas...");
             List<Task> allTasks = repository.findAll();
             for (Task task : allTasks) {
                 cancelAlarms(task);
             }
             Log.d(TAG, "Todas las alarmas han sido canceladas.");
-        }).start();
+        });
     }
 
     public void scheduleTaskAlarm(Task task) {
-        // REQUISITO: Llamar siempre a cancelTaskAlarm con ese mismo ID antes de programar
-        cancelAlarm(task);
+        // scheduleTaskAlarms ya cancela las alarmas previas una única vez antes de programar
         scheduleTaskAlarms(task);
     }
-    
+
     public void cancelAlarm(Task task) {
         cancelAlarms(task);
     }

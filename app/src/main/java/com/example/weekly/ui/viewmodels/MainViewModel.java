@@ -1,5 +1,8 @@
 package com.example.weekly.ui.viewmodels;
 
+import android.os.Handler;
+import android.os.Looper;
+
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MediatorLiveData;
 import androidx.lifecycle.MutableLiveData;
@@ -29,8 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import javax.inject.Inject;
@@ -43,6 +45,8 @@ public class MainViewModel extends ViewModel {
     private final GetRemainsUseCase getRemainsUseCase;
     private final HeatmapService heatmapService;
     private final TaskAlarmScheduler taskAlarmScheduler;
+    private final ExecutorService executorService;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final CollisionDetector collisionDetector = new CollisionDetector();
 
     private final MediatorLiveData<List<DayPlan>> _weekPlan = new MediatorLiveData<>();
@@ -67,17 +71,17 @@ public class MainViewModel extends ViewModel {
 
     public final LiveData<List<Task>> remains;
 
-    private final ExecutorService executorService = Executors.newSingleThreadExecutor();
-
     @Inject
     public MainViewModel(TaskRepository taskRepository,
                          GetRemainsUseCase getRemainsUseCase,
                          HeatmapService heatmapService,
-                         TaskAlarmScheduler taskAlarmScheduler) {
+                         TaskAlarmScheduler taskAlarmScheduler,
+                         ExecutorService executorService) {
         this.taskRepository = taskRepository;
         this.getRemainsUseCase = getRemainsUseCase;
         this.heatmapService = heatmapService;
         this.taskAlarmScheduler = taskAlarmScheduler;
+        this.executorService = executorService;
 
         this.remains = getRemainsUseCase.executeLive();
         this.calendarMonthTasks = Transformations.switchMap(_visibleMonth, month -> {
@@ -167,9 +171,9 @@ public class MainViewModel extends ViewModel {
         // Calcular el offset de semanas desde la semana actual
         LocalDate todayMonday = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
         LocalDate targetMonday = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-        
+
         long weeksBetween = ChronoUnit.WEEKS.between(todayMonday, targetMonday);
-        
+
         _weekOffset.setValue((int) weeksBetween);
         _expandedDate.setValue(date);
     }
@@ -205,29 +209,44 @@ public class MainViewModel extends ViewModel {
         saveTask(task);
     }
 
-    public Task getTaskById(Long id) {
-        try {
-            Future<Task> future = executorService.submit(() -> taskRepository.findById(id).orElse(null));
-            return future.get();
-        } catch (Exception e) {
-            return null;
+    /**
+     * Carga una tarea por ID de forma asíncrona sin bloquear el hilo principal.
+     */
+    public void loadTaskById(Long id, Consumer<Task> callback) {
+        if (id == null) {
+            mainHandler.post(() -> callback.accept(null));
+            return;
         }
+        executorService.execute(() -> {
+            Task task = taskRepository.findById(id).orElse(null);
+            mainHandler.post(() -> callback.accept(task));
+        });
     }
 
-    public boolean checkCollision(LocalTime start, LocalTime end, LocalDate date, Long excludeId) {
-        try {
-            Future<Boolean> future = executorService.submit(() -> {
+    /**
+     * Valida colisiones (si tiene bloque horario) y persiste la tarea de forma atómica en background.
+     * Entrega {@code true} si se guardó o {@code false} si hubo colisión.
+     */
+    public void validateAndSaveTask(Task task, LocalDate date, Long excludeId, Consumer<Boolean> onResult) {
+        executorService.execute(() -> {
+            if (task.isHasTimeBlock() && task.getStartTime() != null && task.getEndTime() != null) {
                 List<Task> dayTasks = taskRepository.findByDate(date);
                 List<TimeSlot> slots = dayTasks.stream()
                         .filter(t -> !Objects.equals(t.id, excludeId) && t.isHasTimeBlock())
                         .map(t -> (TimeSlot) t)
                         .collect(Collectors.toList());
-                return collisionDetector.hasCollision(start, end, slots);
-            });
-            return future.get();
-        } catch (Exception e) {
-            return false;
-        }
+                if (collisionDetector.hasCollision(task.getStartTime(), task.getEndTime(), slots)) {
+                    mainHandler.post(() -> onResult.accept(false));
+                    return;
+                }
+            }
+
+            Task savedTask = taskRepository.save(task);
+            if (savedTask != null) {
+                taskAlarmScheduler.scheduleTaskAlarm(savedTask);
+            }
+            mainHandler.post(() -> onResult.accept(true));
+        });
     }
 
     public void deleteTask(Task task) {
@@ -254,7 +273,7 @@ public class MainViewModel extends ViewModel {
             _isRemainsExpanded.setValue(current == null || !current);
             return;
         }
-        
+
         LocalDate currentExpanded = _expandedDate.getValue();
         if (date.equals(currentExpanded)) {
             _expandedDate.setValue(null);
@@ -297,7 +316,6 @@ public class MainViewModel extends ViewModel {
                 task.setEndTime(adjustedEndTime);
                 task.setDeadline(java.time.LocalDateTime.of(newDate, adjustedStartTime));
                 task.setHasTimeBlock(true);
-                // Si la tarea tenía duracionMinutos guardada, la respetamos o actualizamos
                 task.setDuracionMinutos((int) durationMinutes);
 
                 Task savedTask = taskRepository.save(task);
@@ -306,11 +324,5 @@ public class MainViewModel extends ViewModel {
                 }
             });
         });
-    }
-
-    @Override
-    protected void onCleared() {
-        super.onCleared();
-        executorService.shutdown();
     }
 }

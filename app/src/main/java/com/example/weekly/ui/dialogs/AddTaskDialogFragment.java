@@ -50,6 +50,7 @@ public class AddTaskDialogFragment extends BottomSheetDialogFragment {
 
     private LocalDate selectedDate;
     private Long editingTaskId = null;
+    private Task editingTask = null;
     private String source = "SEMANA";
     private LocalTime startTime = LocalTime.of(9, 0);
     private LocalTime endTime = LocalTime.of(10, 0);
@@ -203,42 +204,47 @@ public class AddTaskDialogFragment extends BottomSheetDialogFragment {
             remindersDialog.show(getChildFragmentManager(), "reminders_dialog");
         });
 
-        // LOGICA DE CARGA PARA EDICIÓN
+        // LOGICA DE CARGA ASÍNCRONA PARA EDICIÓN (sin bloquear el hilo principal)
         if (editingTaskId != null) {
             textTitleDialog.setText("Editar Actividad");
             btnDelete.setVisibility(View.VISIBLE);
             btnSave.setText("ACTUALIZAR");
-            
-            Task task = viewModel.getTaskById(editingTaskId);
-            if (task != null) {
-                editTitle.setText(task.getTitle());
-                switchTimeBlock.setChecked(task.isHasTimeBlock());
-                if (task.isHasTimeBlock() && task.getStartTime() != null && task.getEndTime() != null) {
-                    startTime = task.getStartTime();
-                    endTime = task.getEndTime();
-                    btnStartTime.setText(startTime.format(timeFormatter));
-                    btnEndTime.setText(endTime.format(timeFormatter));
-                }
-                
-                tempReminders = new ArrayList<>(task.getReminders());
-                updateRemindersButtonText(btnReminders);
+            btnSave.setEnabled(false);
 
-                if (task.isEvent()) {
-                    toggleGroup.check(R.id.btnTypeEvent);
-                    switchImportant.setChecked(task.importante);
-                    if (task.importante) {
-                        selectImportantColorChip(chipGroupImportantColors, task.getImportantColor());
+            viewModel.loadTaskById(editingTaskId, task -> {
+                if (!isAdded() || getView() == null) return;
+                btnSave.setEnabled(true);
+                editingTask = task;
+                if (task != null) {
+                    editTitle.setText(task.getTitle());
+                    switchTimeBlock.setChecked(task.isHasTimeBlock());
+                    if (task.isHasTimeBlock() && task.getStartTime() != null && task.getEndTime() != null) {
+                        startTime = task.getStartTime();
+                        endTime = task.getEndTime();
+                        btnStartTime.setText(startTime.format(timeFormatter));
+                        btnEndTime.setText(endTime.format(timeFormatter));
                     }
-                    if ("SEMANA".equals(source)) {
-                        switchImportant.setVisibility(View.VISIBLE);
-                        scrollImportantColors.setVisibility(task.importante ? View.VISIBLE : View.GONE);
+
+                    tempReminders = new ArrayList<>(task.getReminders());
+                    updateRemindersButtonText(btnReminders);
+
+                    if (task.isEvent()) {
+                        toggleGroup.check(R.id.btnTypeEvent);
+                        switchImportant.setChecked(task.importante);
+                        if (task.importante) {
+                            selectImportantColorChip(chipGroupImportantColors, task.getImportantColor());
+                        }
+                        if ("SEMANA".equals(source)) {
+                            switchImportant.setVisibility(View.VISIBLE);
+                            scrollImportantColors.setVisibility(task.importante ? View.VISIBLE : View.GONE);
+                        }
+                    } else {
+                        toggleGroup.check(R.id.btnTypeTask);
+                        selectPriorityChip(chipGroupPriority, task.getPriority());
+                        switchImportant.setVisibility(View.GONE);
                     }
-                } else {
-                    toggleGroup.check(R.id.btnTypeTask);
-                    selectPriorityChip(chipGroupPriority, task.getPriority());
-                    switchImportant.setVisibility(View.GONE);
                 }
-            }
+            });
         }
 
         btnSave.setOnClickListener(v -> {
@@ -250,55 +256,49 @@ public class AddTaskDialogFragment extends BottomSheetDialogFragment {
 
             boolean hasTime = switchTimeBlock.isChecked();
             if (hasTime) {
-                if (!startTime.isBefore(endTime)) {
+                boolean validRange = endTime.equals(LocalTime.MIDNIGHT) || startTime.isBefore(endTime);
+                if (!validRange) {
                     Toast.makeText(getContext(), "La hora de inicio debe ser anterior a la de fin", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                if (viewModel.checkCollision(startTime, endTime, dateToUse, editingTaskId)) {
-                    Toast.makeText(getContext(), "¡Atención! Este horario ya está ocupado", Toast.LENGTH_SHORT).show();
                     return;
                 }
             }
 
             boolean isEvent = toggleGroup.getCheckedButtonId() == R.id.btnTypeEvent;
-            Priority priority = null;
+            Priority priority = isEvent ? null : getSelectedPriority(chipGroupPriority);
 
-            if (!isEvent) {
-                priority = getSelectedPriority(chipGroupPriority);
-            }
-            
             Task task;
-            if (editingTaskId != null) {
-                task = viewModel.getTaskById(editingTaskId);
+            if (editingTask != null) {
+                task = editingTask.copy();
             } else {
                 task = new Task();
                 task.setDeadline(LocalDateTime.of(dateToUse, LocalTime.MIDNIGHT));
             }
 
-            if (task != null) {
-                task.setTitle(title);
-                task.setEvent(isEvent);
-                task.setPriority(priority);
-                task.importante = isEvent && switchImportant.isChecked();
-                task.setImportantColor(task.importante ? getSelectedImportantColor(chipGroupImportantColors) : null);
-                task.setHasTimeBlock(hasTime);
-                if (hasTime) {
-                    task.setStartTime(startTime);
-                    task.setEndTime(endTime);
-                } else {
-                    task.setStartTime(null);
-                    task.setEndTime(null);
-                }
-                
-                task.setReminders(tempReminders);
-
-                if (editingTaskId != null) {
-                    viewModel.updateTask(task);
-                } else {
-                    viewModel.addTask(task);
-                }
+            task.setTitle(title);
+            task.setEvent(isEvent);
+            task.setPriority(priority);
+            task.importante = isEvent && switchImportant.isChecked();
+            task.setImportantColor(task.importante ? getSelectedImportantColor(chipGroupImportantColors) : null);
+            task.setHasTimeBlock(hasTime);
+            if (hasTime) {
+                task.setStartTime(startTime);
+                task.setEndTime(endTime);
+            } else {
+                task.setStartTime(null);
+                task.setEndTime(null);
             }
-            dismiss();
+            task.setReminders(tempReminders);
+
+            btnSave.setEnabled(false);
+            viewModel.validateAndSaveTask(task, dateToUse, editingTaskId, saved -> {
+                if (!isAdded()) return;
+                if (saved) {
+                    dismiss();
+                } else {
+                    btnSave.setEnabled(true);
+                    Toast.makeText(getContext(), "¡Atención! Este horario ya está ocupado", Toast.LENGTH_SHORT).show();
+                }
+            });
         });
 
         btnDelete.setOnClickListener(v -> {

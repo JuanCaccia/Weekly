@@ -141,9 +141,6 @@ public class DailyBriefingWorker extends Worker {
         } catch (Exception e) {
             android.util.Log.e("DailyBriefingWorker", "Error executing daily briefing", e);
             return Result.failure();
-        } finally {
-            // Reprogramación idempotente para asegurar que el ciclo continúe
-            schedule(getApplicationContext());
         }
     }
 
@@ -177,14 +174,28 @@ public class DailyBriefingWorker extends Worker {
         }
     }
 
+    /**
+     * Encola el resumen diario si aún no existe un trabajo periódico registrado (evita resetear el ciclo en cada arranque).
+     */
+    public static void scheduleIfNeeded(Context context) {
+        enqueue(context, ExistingPeriodicWorkPolicy.KEEP);
+    }
+
+    /**
+     * Actualiza la programación del resumen diario (usar cuando el usuario modifica la hora en Ajustes).
+     */
     public static void schedule(Context context) {
+        enqueue(context, ExistingPeriodicWorkPolicy.UPDATE);
+    }
+
+    private static void enqueue(Context context, ExistingPeriodicWorkPolicy policy) {
         SettingsManager settingsManager = new SettingsManager(context);
         int hour = settingsManager.getBriefingHour();
         int minute = settingsManager.getBriefingMinute();
 
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime nextRun = LocalDateTime.of(LocalDate.now(), LocalTime.of(hour, minute));
-        
+
         if (now.isAfter(nextRun)) {
             nextRun = nextRun.plusDays(1);
         }
@@ -202,7 +213,7 @@ public class DailyBriefingWorker extends Worker {
 
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 "daily_briefing",
-                ExistingPeriodicWorkPolicy.REPLACE,
+                policy,
                 request
         );
     }

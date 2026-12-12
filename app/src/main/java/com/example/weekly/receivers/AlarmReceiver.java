@@ -39,6 +39,9 @@ public class AlarmReceiver extends BroadcastReceiver {
     @Inject
     TaskRepository repository;
 
+    @Inject
+    java.util.concurrent.ExecutorService ioExecutor;
+
     @Override
     public void onReceive(Context context, Intent intent) {
         long taskId = intent.getLongExtra("TASK_ID", -1);
@@ -49,8 +52,9 @@ public class AlarmReceiver extends BroadcastReceiver {
 
         if (ACTION_DONE.equals(intent.getAction())) {
             Log.d(TAG, "Acción 'Hecho' recibida para Tarea ID: " + taskId);
-            markTaskAsDone(taskId);
             cancelNotification(context, notificationId);
+            PendingResult pendingResult = goAsync();
+            markTaskAsDone(taskId, pendingResult);
             return;
         }
 
@@ -221,14 +225,20 @@ public class AlarmReceiver extends BroadcastReceiver {
         }
     }
 
-    private void markTaskAsDone(long taskId) {
-        new Thread(() -> {
-            repository.findById(taskId).ifPresent(task -> {
-                task.setCompletada(true);
-                task.setFechaCompletada(LocalDateTime.now());
-                repository.save(task);
-                Log.d(TAG, "Tarea ID: " + taskId + " marcada como completada en DB");
-            });
-        }).start();
+    private void markTaskAsDone(long taskId, PendingResult pendingResult) {
+        ioExecutor.execute(() -> {
+            try {
+                repository.findById(taskId).ifPresent(task -> {
+                    task.setCompletada(true);
+                    task.setFechaCompletada(LocalDateTime.now());
+                    repository.save(task);
+                    Log.d(TAG, "Tarea ID: " + taskId + " marcada como completada en DB");
+                });
+            } catch (Exception e) {
+                Log.e(TAG, "Error marcando tarea como completada en DB", e);
+            } finally {
+                pendingResult.finish();
+            }
+        });
     }
 }

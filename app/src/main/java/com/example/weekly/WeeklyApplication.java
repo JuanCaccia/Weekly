@@ -22,7 +22,7 @@ public class WeeklyApplication extends Application implements Configuration.Prov
     public void onCreate() {
         super.onCreate();
         NotificationHelper.createNotificationChannels(this);
-        DailyBriefingWorker.schedule(this);
+        DailyBriefingWorker.scheduleIfNeeded(this);
     }
 
     @NonNull
