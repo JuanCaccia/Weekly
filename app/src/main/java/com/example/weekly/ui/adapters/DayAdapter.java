@@ -675,12 +675,12 @@ public class DayAdapter extends ListAdapter<DayPlan, DayAdapter.DayViewHolder> {
 
         private void applyPriorityStyle(View indicator, TextView label, Task task) {
             if (label != null) label.setVisibility(View.GONE);
-            
+
             if (task.getPriority() == null) {
                 if (task.isImportant()) {
                     indicator.setBackgroundColor(getImportantColor(task.getImportantColor(), itemView));
                 } else {
-                    indicator.setBackgroundColor(0xFFE0E0E0);
+                    indicator.setBackgroundColor(com.example.weekly.ui.utils.UiColorUtils.getNeutralEventColor(itemView.getContext()));
                 }
             } else {
                 int color = getPriorityColor(task.getPriority(), itemView);
@@ -699,45 +699,15 @@ public class DayAdapter extends ListAdapter<DayPlan, DayAdapter.DayViewHolder> {
         }
 
         private int getPriorityColor(Priority priority, View view) {
-            int colorRes;
-            switch (priority) {
-                case HIGH: colorRes = R.color.occupancy_very_high; break;
-                case MEDIUM: colorRes = R.color.occupancy_high; break;
-                default: colorRes = R.color.occupancy_low; break;
-            }
-            return ContextCompat.getColor(view.getContext(), colorRes);
+            return com.example.weekly.ui.utils.UiColorUtils.getOccupancyPriorityColor(view.getContext(), priority);
         }
 
-
         private int getDensityColor(HeatmapService.DensityLevel level) {
-            int colorRes;
-            switch (level) {
-                case BAJA: colorRes = R.color.priority_low; break;
-                case MEDIA: colorRes = R.color.priority_medium; break;
-                case ALTA: 
-                case MUY_ALTA: colorRes = R.color.priority_high; break;
-                case NULA:
-                default: 
-                    boolean isDarkMode = (itemView.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-                    return isDarkMode ? 0xFF1C1A24 : Color.WHITE;
-            }
-            return ContextCompat.getColor(itemView.getContext(), colorRes);
+            return com.example.weekly.ui.utils.UiColorUtils.getDensityColor(itemView.getContext(), level);
         }
 
         private int getImportantColor(String colorName, View view) {
-            if (colorName == null) return ContextCompat.getColor(view.getContext(), R.color.priority_high);
-            switch (colorName) {
-                case "lavender": return ContextCompat.getColor(view.getContext(), R.color.cat_lavender);
-                case "blue": return ContextCompat.getColor(view.getContext(), R.color.cat_blue);
-                case "cyan": return ContextCompat.getColor(view.getContext(), R.color.cat_cyan);
-                case "mint": return ContextCompat.getColor(view.getContext(), R.color.cat_mint);
-                case "green": return ContextCompat.getColor(view.getContext(), R.color.cat_green);
-                case "yellow": return ContextCompat.getColor(view.getContext(), R.color.cat_yellow);
-                case "orange": return ContextCompat.getColor(view.getContext(), R.color.cat_orange);
-                case "pink": return ContextCompat.getColor(view.getContext(), R.color.cat_pink);
-                case "rose": return ContextCompat.getColor(view.getContext(), R.color.cat_rose);
-                default: return ContextCompat.getColor(view.getContext(), R.color.priority_high);
-            }
+            return com.example.weekly.ui.utils.UiColorUtils.getImportantColor(view.getContext(), colorName, R.color.priority_high);
         }
     }
 

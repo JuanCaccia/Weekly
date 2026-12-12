@@ -236,19 +236,7 @@ public class ProgressFragment extends Fragment {
         }
 
         private int getImportantColor(String colorName, View view) {
-            if (colorName == null) return 0xFFBFA8E6;
-            switch (colorName) {
-                case "lavender": return ContextCompat.getColor(view.getContext(), R.color.cat_lavender);
-                case "blue": return ContextCompat.getColor(view.getContext(), R.color.cat_blue);
-                case "cyan": return ContextCompat.getColor(view.getContext(), R.color.cat_cyan);
-                case "mint": return ContextCompat.getColor(view.getContext(), R.color.cat_mint);
-                case "green": return ContextCompat.getColor(view.getContext(), R.color.cat_green);
-                case "yellow": return ContextCompat.getColor(view.getContext(), R.color.cat_yellow);
-                case "orange": return ContextCompat.getColor(view.getContext(), R.color.cat_orange);
-                case "pink": return ContextCompat.getColor(view.getContext(), R.color.cat_pink);
-                case "rose": return ContextCompat.getColor(view.getContext(), R.color.cat_rose);
-                default: return 0xFFBFA8E6;
-            }
+            return com.example.weekly.ui.utils.UiColorUtils.getImportantColor(view.getContext(), colorName, R.color.primary);
         }
 
         @Override
@@ -377,14 +365,11 @@ public class ProgressFragment extends Fragment {
         }
 
         private boolean isDarkMode(Context context) {
-            return (context.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) 
-                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+            return com.example.weekly.ui.utils.UiColorUtils.isDarkMode(context);
         }
 
         private int getThemeColor(Context context, int attr) {
-            TypedValue typedValue = new TypedValue();
-            context.getTheme().resolveAttribute(attr, typedValue, true);
-            return typedValue.data;
+            return com.example.weekly.ui.utils.UiColorUtils.getThemeColor(context, attr);
         }
 
         private void addDot(GridLayout container, int color) {
@@ -401,30 +386,11 @@ public class ProgressFragment extends Fragment {
         }
 
         private int getImportantColor(String colorName, View view) {
-            if (colorName == null) return 0xFFBFA8E6;
-            switch (colorName) {
-                case "lavender": return ContextCompat.getColor(view.getContext(), R.color.cat_lavender);
-                case "blue": return ContextCompat.getColor(view.getContext(), R.color.cat_blue);
-                case "cyan": return ContextCompat.getColor(view.getContext(), R.color.cat_cyan);
-                case "mint": return ContextCompat.getColor(view.getContext(), R.color.cat_mint);
-                case "green": return ContextCompat.getColor(view.getContext(), R.color.cat_green);
-                case "yellow": return ContextCompat.getColor(view.getContext(), R.color.cat_yellow);
-                case "orange": return ContextCompat.getColor(view.getContext(), R.color.cat_orange);
-                case "pink": return ContextCompat.getColor(view.getContext(), R.color.cat_pink);
-                case "rose": return ContextCompat.getColor(view.getContext(), R.color.cat_rose);
-                default: return 0xFFBFA8E6;
-            }
+            return com.example.weekly.ui.utils.UiColorUtils.getImportantColor(view.getContext(), colorName, R.color.primary);
         }
 
         private int getPriorityColor(Priority priority, Context context) {
-            if (priority == null) return 0xFFBDBDBD;
-            int colorRes;
-            switch (priority) {
-                case HIGH: colorRes = R.color.priority_high; break;
-                case MEDIUM: colorRes = R.color.priority_medium; break;
-                default: colorRes = R.color.priority_low; break;
-            }
-            return ContextCompat.getColor(context, colorRes);
+            return com.example.weekly.ui.utils.UiColorUtils.getPriorityColor(context, priority);
         }
 
         @Override

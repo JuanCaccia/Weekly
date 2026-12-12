@@ -6,7 +6,6 @@ import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 
 import com.example.weekly.domain.CollisionDetector;
-import com.example.weekly.domain.EventRepository;
 import com.example.weekly.domain.GetRemainsUseCase;
 import com.example.weekly.domain.HeatmapService;
 import com.example.weekly.domain.Task;
@@ -14,7 +13,6 @@ import com.example.weekly.domain.TaskRepository;
 import com.example.weekly.domain.TimeSlot;
 import com.example.weekly.domain.utils.TimeGridUtils;
 import com.example.weekly.ui.models.DayPlan;
-import com.example.weekly.ui.usecases.ProjectWeekUseCase;
 import com.example.weekly.utils.TaskAlarmScheduler;
 
 import java.time.DayOfWeek;
@@ -38,8 +36,6 @@ import dagger.hilt.android.lifecycle.HiltViewModel;
 @HiltViewModel
 public class MainViewModel extends ViewModel {
     private final TaskRepository taskRepository;
-    private final EventRepository eventRepository;
-    private final ProjectWeekUseCase projectWeekUseCase;
     private final GetRemainsUseCase getRemainsUseCase;
     private final HeatmapService heatmapService;
     private final TaskAlarmScheduler taskAlarmScheduler;
@@ -62,26 +58,20 @@ public class MainViewModel extends ViewModel {
     public LiveData<Integer> weekOffset = _weekOffset;
     
     public final LiveData<List<Task>> remains;
-    public final LiveData<List<Task>> archivedTasks;
     
     private final ExecutorService executorService = Executors.newSingleThreadExecutor();
 
     @Inject
-    public MainViewModel(TaskRepository taskRepository, 
-                         EventRepository eventRepository,
-                         ProjectWeekUseCase projectWeekUseCase,
+    public MainViewModel(TaskRepository taskRepository,
                          GetRemainsUseCase getRemainsUseCase,
                          HeatmapService heatmapService,
                          TaskAlarmScheduler taskAlarmScheduler) {
         this.taskRepository = taskRepository;
-        this.eventRepository = eventRepository;
-        this.projectWeekUseCase = projectWeekUseCase;
         this.getRemainsUseCase = getRemainsUseCase;
         this.heatmapService = heatmapService;
         this.taskAlarmScheduler = taskAlarmScheduler;
         
         this.remains = getRemainsUseCase.executeLive();
-        this.archivedTasks = taskRepository.findArchivedLive();
         
         setupReactiveWeekPlan();
     }
@@ -112,7 +102,7 @@ public class MainViewModel extends ViewModel {
                         .collect(Collectors.toList());
                 
                 DayPlan dayPlan = new DayPlan(current, dayTasks);
-                HeatmapService.DensityResult result = heatmapService.calculateDensity(new ArrayList<>(dayTasks));
+                HeatmapService.DensityResult result = heatmapService.calculateDensity(dayTasks);
                 dayPlan.setDensityLevel(result.level);
                 
                 if (current.equals(expandedDate)) {
@@ -232,17 +222,6 @@ public class MainViewModel extends ViewModel {
         });
     }
 
-    public void unarchiveTask(Task task) {
-        executorService.execute(() -> {
-            task.setCompletada(false);
-            task.setArchivedAt(null);
-            Task updatedTask = taskRepository.save(task);
-            if (updatedTask != null) {
-                taskAlarmScheduler.scheduleTaskAlarm(updatedTask);
-            }
-        });
-    }
-
     public void toggleDayExpansion(LocalDate date) {
         if (date == null) {
             Boolean current = _isRemainsExpanded.getValue();
@@ -263,7 +242,9 @@ public class MainViewModel extends ViewModel {
             taskRepository.findById(taskId).ifPresent(task -> {
                 long durationMinutes = 60;
                 if (task.getStartTime() != null && task.getEndTime() != null) {
-                    durationMinutes = java.time.Duration.between(task.getStartTime(), task.getEndTime()).toMinutes();
+                    durationMinutes = task.getEndTime().equals(LocalTime.MIDNIGHT)
+                            ? (1440 - (task.getStartTime().getHour() * 60L + task.getStartTime().getMinute()))
+                            : java.time.Duration.between(task.getStartTime(), task.getEndTime()).toMinutes();
                     if (durationMinutes <= 0) durationMinutes = 60;
                 } else if (task.getDuracionMinutos() != null) {
                     durationMinutes = task.getDuracionMinutos();
@@ -272,22 +253,14 @@ public class MainViewModel extends ViewModel {
                 java.time.LocalTime adjustedStartTime = newStartTime;
                 java.time.LocalTime adjustedEndTime = TimeGridUtils.clampEndTime(adjustedStartTime, (int) durationMinutes);
 
-                // Obtener tareas del día para verificar colisiones
+                // Obtener tareas del día y validar colisiones con el detector de dominio
                 List<Task> dayTasks = taskRepository.findByDate(newDate);
-                
-                // Verificar si hay una colisión en el lugar del drop.
-                boolean finalCollision = false;
-                for (Task existing : dayTasks) {
-                    if (Objects.equals(existing.id, taskId) || !existing.isHasTimeBlock()) continue;
-                    
-                    // Lógica de colisión: (StartA < EndB) && (EndA > StartB)
-                    if (adjustedStartTime.isBefore(existing.getEndTime()) && adjustedEndTime.isAfter(existing.getStartTime())) {
-                        finalCollision = true;
-                        break;
-                    }
-                }
+                List<TimeSlot> existingSlots = dayTasks.stream()
+                        .filter(existing -> !Objects.equals(existing.id, taskId) && existing.isHasTimeBlock())
+                        .map(existing -> (TimeSlot) existing)
+                        .collect(Collectors.toList());
 
-                if (finalCollision) {
+                if (collisionDetector.hasCollision(adjustedStartTime, adjustedEndTime, existingSlots)) {
                     _errorMessage.postValue("No se puede mover: coincide con otra actividad");
                     _weekOffset.postValue(_weekOffset.getValue());
                     return;

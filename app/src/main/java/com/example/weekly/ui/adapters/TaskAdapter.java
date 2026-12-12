@@ -189,13 +189,14 @@ public class TaskAdapter extends ListAdapter<Task, TaskAdapter.TaskViewHolder> {
             if (task.getPriority() == null) { 
                 checkBox.setVisibility(View.GONE);
                 if (task.isImportant()) {
-                    int importantColor = getImportantColor(task.getImportantColor());
+                    int importantColor = com.example.weekly.ui.utils.UiColorUtils.getImportantColor(
+                            itemView.getContext(), task.getImportantColor(), R.color.priority_high);
                     priorityIndicator.setBackgroundColor(importantColor);
                     cardTask.setStrokeColor(ColorStateList.valueOf(importantColor));
                     int strokePx = (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 4, itemView.getResources().getDisplayMetrics());
                     cardTask.setStrokeWidth(strokePx);
                 } else {
-                    priorityIndicator.setBackgroundColor(0xFFE0E0E0);
+                    priorityIndicator.setBackgroundColor(com.example.weekly.ui.utils.UiColorUtils.getNeutralEventColor(itemView.getContext()));
                     cardTask.setStrokeWidth(0);
                 }
             } else {
@@ -211,36 +212,10 @@ public class TaskAdapter extends ListAdapter<Task, TaskAdapter.TaskViewHolder> {
                     }
                 });
 
-                int color = getPriorityColor(task.getPriority());
+                int color = com.example.weekly.ui.utils.UiColorUtils.getOccupancyPriorityColor(itemView.getContext(), task.getPriority());
                 priorityIndicator.setBackgroundColor(color);
             }
             priorityIndicator.setVisibility(View.VISIBLE);
-        }
-
-        private int getPriorityColor(Priority priority) {
-            int colorRes;
-            switch (priority) {
-                case HIGH: colorRes = R.color.occupancy_very_high; break;
-                case MEDIUM: colorRes = R.color.occupancy_high; break;
-                default: colorRes = R.color.occupancy_low; break;
-            }
-            return ContextCompat.getColor(itemView.getContext(), colorRes);
-        }
-
-        private int getImportantColor(String colorName) {
-            if (colorName == null) return ContextCompat.getColor(itemView.getContext(), R.color.priority_high);
-            switch (colorName) {
-                case "lavender": return ContextCompat.getColor(itemView.getContext(), R.color.cat_lavender);
-                case "blue": return ContextCompat.getColor(itemView.getContext(), R.color.cat_blue);
-                case "cyan": return ContextCompat.getColor(itemView.getContext(), R.color.cat_cyan);
-                case "mint": return ContextCompat.getColor(itemView.getContext(), R.color.cat_mint);
-                case "green": return ContextCompat.getColor(itemView.getContext(), R.color.cat_green);
-                case "yellow": return ContextCompat.getColor(itemView.getContext(), R.color.cat_yellow);
-                case "orange": return ContextCompat.getColor(itemView.getContext(), R.color.cat_orange);
-                case "pink": return ContextCompat.getColor(itemView.getContext(), R.color.cat_pink);
-                case "rose": return ContextCompat.getColor(itemView.getContext(), R.color.cat_rose);
-                default: return ContextCompat.getColor(itemView.getContext(), R.color.priority_high);
-            }
         }
     }
 

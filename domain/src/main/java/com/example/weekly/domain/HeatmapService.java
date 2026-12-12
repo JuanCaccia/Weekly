@@ -34,18 +34,21 @@ public class HeatmapService {
         return new DensityResult(percentage, level);
     }
 
-    public DensityResult calculateDensity(List<Object> activitiesForDay) {
+    public DensityResult calculateDensity(List<Task> tasksForDay) {
+        if (tasksForDay == null || tasksForDay.isEmpty()) {
+            return new DensityResult(0.0, DensityLevel.NULA);
+        }
         double score = 0.0;
-        for (Object a : activitiesForDay) {
-            double base = 0.0;
-            if (a instanceof Task) {
-                Task t = (Task) a;
+        for (Task t : tasksForDay) {
+            if (t == null) continue;
+            double base;
+            if (t.isEvent()) {
+                base = t.isHasTimeBlock() ? 2.0 : 1.0;
+            } else {
                 base = t.isHasTimeBlock() ? 2.0 : 1.0;
                 if (t.getPriority() == Priority.HIGH) {
                     base *= 1.5;
                 }
-            } else if (a instanceof Event) {
-                base = 3.0;
             }
             score += base;
         }

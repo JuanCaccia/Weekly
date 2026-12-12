@@ -123,26 +123,16 @@ public class SpleetTaskAdapter extends ListAdapter<SpleetTaskAdapter.SpleetItem,
             }
 
             if (task.priority != null) {
-                int color = getPriorityColor(task.priority, itemView);
+                int color = com.example.weekly.ui.utils.UiColorUtils.getPriorityColor(itemView.getContext(), task.priority);
                 indicator.setBackgroundColor(color);
             } else {
                 if (task.isImportant) {
                     indicator.setBackgroundColor(ContextCompat.getColor(itemView.getContext(), R.color.priority_high));
                 } else {
-                    indicator.setBackgroundColor(0xFFE0E0E0);
+                    indicator.setBackgroundColor(com.example.weekly.ui.utils.UiColorUtils.getNeutralEventColor(itemView.getContext()));
                 }
             }
             indicator.setVisibility(View.VISIBLE);
-        }
-
-        private int getPriorityColor(Priority priority, View view) {
-            int colorRes;
-            switch (priority) {
-                case HIGH: colorRes = R.color.priority_high; break;
-                case MEDIUM: colorRes = R.color.priority_medium; break;
-                default: colorRes = R.color.priority_low; break;
-            }
-            return ContextCompat.getColor(view.getContext(), colorRes);
         }
     }
 

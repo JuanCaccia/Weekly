@@ -65,33 +65,34 @@ public class SpleetEngineTest {
     }
 
     @Test
-    public void testProjectNextWeekByCloningCurrentWeek() {
-        // GIVEN: Tareas reales en la semana actual (Lunes 11 a Domingo 17 de Marzo)
-        LocalDate mondayCurrent = LocalDate.of(2024, 3, 11);
-        
-        Task taskActual = new Task();
-        taskActual.id = 99L; // Un ID existente
-        taskActual.setTitle("Tarea Real");
-        taskActual.setDeadline(LocalDateTime.of(mondayCurrent.plusDays(1), LocalTime.of(10, 0))); // Martes 12
-        taskActual.setCompletada(true);
-        
-        List<Task> currentTasks = new ArrayList<>();
-        currentTasks.add(taskActual);
+    public void testProjectSpleetToWeek() {
+        // GIVEN: Una plantilla Spleet con tarea el martes (día 2) con bloque horario
+        LocalDate targetMonday = LocalDate.of(2024, 3, 18);
 
-        // Referencia: Jueves 14 de Marzo
-        LocalDate referenceDate = LocalDate.of(2024, 3, 14);
+        SpleetTask spleetTask = new SpleetTask();
+        spleetTask.id = 99L;
+        spleetTask.title = "Tarea Real";
+        spleetTask.dayOfWeek = 2; // Martes
+        spleetTask.hasTimeBlock = true;
+        spleetTask.startTime = LocalTime.of(10, 0);
+        spleetTask.endTime = LocalTime.of(11, 0);
+        spleetTask.priority = Priority.HIGH;
 
-        // WHEN: Clonamos la semana
-        List<Task> result = engine.projectNextWeek(currentTasks, referenceDate);
+        List<SpleetTask> template = new ArrayList<>();
+        template.add(spleetTask);
+
+        // WHEN: Proyectamos el Spleet a la semana objetivo
+        List<Task> result = engine.projectSpleetToWeek(template, targetMonday);
 
         // THEN:
         assertEquals(1, result.size());
         Task projected = result.get(0);
-        
-        // Debe ser el martes de la PRÓXIMA semana (19 de Marzo)
+
+        // Debe ser el martes de la semana objetivo (19 de Marzo)
         assertEquals(LocalDate.of(2024, 3, 19), projected.getDeadline().toLocalDate());
         assertEquals(LocalTime.of(10, 0), projected.getDeadline().toLocalTime());
-        
+        assertEquals(Priority.HIGH, projected.getPriority());
+
         // Debe estar LIMPIA
         assertNull(projected.id);
         assertFalse(projected.isCompletada());
