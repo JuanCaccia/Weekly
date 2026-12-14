@@ -20,7 +20,7 @@ App Android de productividad semanal centrada en la planificación visual por bl
 ## Arquitectura y Stack Técnico
 
 - **Lenguaje**: Java 11 (con `coreLibraryDesugaring` para `java.time` desde API 24).
-- **UI**: Android XML Views + Material 3 + Custom Views (`TimelineBackgroundView`, `CalendarDotsView`, `MultiColorCircleView`).
+- **UI**: Android XML Views + Material 3 + Custom Views (`TimelineBackgroundView`, `CalendarMonthView`).
 - **Arquitectura Hexagonal** en 2 módulos Gradle:
   - `:domain`: modelos de dominio (`Task`, `SpleetTask`, `SpleetHeader`, `TaskReminder`, `Priority`), puertos (`TaskRepository`, `SpleetRepository`) y casos de uso/servicios (`ProjectWeekUseCase`, `SpleetEngine`, `CollisionDetector`, `HeatmapService`, `GetRemainsUseCase`, `TimeGridUtils`).
   - `:app`: infraestructura y presentación (Room, Hilt, WorkManager, ViewModels, Fragments, Adapters, Receivers y Views).

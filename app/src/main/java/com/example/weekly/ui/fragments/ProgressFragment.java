@@ -1,10 +1,7 @@
 package com.example.weekly.ui.fragments;
 
-import android.content.Context;
 import android.content.res.ColorStateList;
-import android.graphics.Color;
 import android.os.Bundle;
-import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -15,31 +12,23 @@ import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.DiffUtil;
-import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewpager2.widget.ViewPager2;
 
 import com.example.weekly.R;
-import com.example.weekly.domain.Priority;
 import com.example.weekly.domain.Task;
 import com.example.weekly.ui.utils.UiColorUtils;
 import com.example.weekly.ui.viewmodels.MainViewModel;
-import com.example.weekly.ui.views.CalendarDotsView;
-import com.example.weekly.ui.views.MultiColorCircleView;
+import com.example.weekly.ui.views.CalendarMonthView;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 
-import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.time.format.TextStyle;
-import java.time.temporal.TemporalAdjusters;
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -59,6 +48,7 @@ public class ProgressFragment extends Fragment {
     private TextView textMonthName;
     private View emptyEventsLayout;
     private final YearMonth baseMonth = YearMonth.now();
+    private MainViewModel.CalendarWindowData currentCalendarData;
 
     @Nullable
     @Override
@@ -84,6 +74,12 @@ public class ProgressFragment extends Fragment {
         });
 
         viewPagerCalendar.setAdapter(pagerAdapter);
+        viewPagerCalendar.setOffscreenPageLimit(1);
+        // Desactivar DefaultItemAnimator interno del ViewPager2 para evitar parpadeos al actualizar datos
+        View pagerRecycler = viewPagerCalendar.getChildAt(0);
+        if (pagerRecycler instanceof RecyclerView) {
+            ((RecyclerView) pagerRecycler).setItemAnimator(null);
+        }
         viewPagerCalendar.setCurrentItem(CENTER_PAGE, false);
 
         updateMonthName(CENTER_PAGE);
@@ -109,9 +105,10 @@ public class ProgressFragment extends Fragment {
         view.findViewById(R.id.btnNextMonth).setOnClickListener(v ->
                 viewPagerCalendar.setCurrentItem(viewPagerCalendar.getCurrentItem() + 1));
 
-        viewModel.calendarMonthTasks.observe(getViewLifecycleOwner(), tasks -> {
+        viewModel.calendarData.observe(getViewLifecycleOwner(), data -> {
+            currentCalendarData = data;
             int currentPos = viewPagerCalendar.getCurrentItem();
-            pagerAdapter.setTasks(tasks, currentPos);
+            pagerAdapter.setTasksByDate(data != null ? data.tasksByDate : Collections.emptyMap(), currentPos);
             updateEventsList(currentPos);
         });
     }
@@ -134,17 +131,13 @@ public class ProgressFragment extends Fragment {
 
     private void updateEventsList(int position) {
         YearMonth month = baseMonth.plusMonths(position - CENTER_PAGE);
-        List<Task> tasks = pagerAdapter.getTasks();
-        if (tasks == null) return;
-
-        List<Task> monthEvents = new ArrayList<>();
-        for (Task t : tasks) {
-            if (t.isImportant() && t.getDeadline() != null
-                    && YearMonth.from(t.getDeadline().toLocalDate()).equals(month)) {
-                monthEvents.add(t);
+        List<Task> monthEvents = Collections.emptyList();
+        if (currentCalendarData != null && currentCalendarData.importantEventsByMonth != null) {
+            List<Task> found = currentCalendarData.importantEventsByMonth.get(month);
+            if (found != null) {
+                monthEvents = found;
             }
         }
-        monthEvents.sort(Comparator.comparing(Task::getDeadline));
 
         eventsAdapter.submitList(monthEvents);
 
@@ -154,62 +147,44 @@ public class ProgressFragment extends Fragment {
     }
 
     private static class CalendarMonthPagerAdapter extends RecyclerView.Adapter<CalendarMonthPagerAdapter.MonthViewHolder> {
-        private List<Task> tasks = Collections.emptyList();
-        private Map<LocalDate, List<Task>> tasksByDate = Collections.emptyMap();
-        private final OnDateClickListener listener;
-        private final YearMonth baseMonth;
-        private final RecyclerView.RecycledViewPool sharedDayPool = new RecyclerView.RecycledViewPool();
+        private static final Object PAYLOAD_DATA = new Object();
 
-        public CalendarMonthPagerAdapter(YearMonth baseMonth, OnDateClickListener listener) {
+        private Map<LocalDate, List<Task>> tasksByDate = Collections.emptyMap();
+        private final CalendarMonthView.OnDateClickListener listener;
+        private final YearMonth baseMonth;
+
+        CalendarMonthPagerAdapter(YearMonth baseMonth, CalendarMonthView.OnDateClickListener listener) {
             this.baseMonth = baseMonth;
             this.listener = listener;
-            sharedDayPool.setMaxRecycledViews(0, 42);
         }
 
-        public void setTasks(@Nullable List<Task> newTasks, int centerPosition) {
-            this.tasks = newTasks != null ? newTasks : Collections.emptyList();
-            Map<LocalDate, List<Task>> grouped = new HashMap<>();
-            for (Task t : this.tasks) {
-                if (t.getDeadline() != null) {
-                    LocalDate date = t.getDeadline().toLocalDate();
-                    grouped.computeIfAbsent(date, k -> new ArrayList<>()).add(t);
-                }
-            }
+        void setTasksByDate(@NonNull Map<LocalDate, List<Task>> grouped, int centerPosition) {
             this.tasksByDate = grouped;
-
-            // Solo re-bindear la ventana visible (mes anterior, actual y siguiente) en vez de las 1000 páginas
             int start = Math.max(0, centerPosition - 1);
             int count = Math.min(getItemCount() - start, 3);
-            notifyItemRangeChanged(start, count);
-        }
-
-        public List<Task> getTasks() {
-            return tasks;
+            notifyItemRangeChanged(start, count, PAYLOAD_DATA);
         }
 
         @NonNull
         @Override
         public MonthViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            RecyclerView rv = new RecyclerView(parent.getContext());
-            rv.setLayoutParams(new ViewGroup.LayoutParams(
+            CalendarMonthView monthView = new CalendarMonthView(parent.getContext());
+            monthView.setLayoutParams(new ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT));
-            rv.setLayoutManager(new GridLayoutManager(parent.getContext(), 7));
-            rv.setNestedScrollingEnabled(false);
-            rv.setRecycledViewPool(sharedDayPool);
-            rv.setItemAnimator(null);
-
-            CalendarMonthAdapter monthAdapter = new CalendarMonthAdapter(parent.getContext(), date -> {
-                if (listener != null) listener.onDateClick(date);
-            });
-            rv.setAdapter(monthAdapter);
-            return new MonthViewHolder(rv, monthAdapter);
+            monthView.setOnDateClickListener(listener);
+            return new MonthViewHolder(monthView);
         }
 
         @Override
         public void onBindViewHolder(@NonNull MonthViewHolder holder, int position) {
             YearMonth month = baseMonth.plusMonths(position - CENTER_PAGE);
-            holder.monthAdapter.setData(month, tasksByDate);
+            holder.monthView.setMonthData(month, tasksByDate);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull MonthViewHolder holder, int position, @NonNull List<Object> payloads) {
+            onBindViewHolder(holder, position);
         }
 
         @Override
@@ -218,17 +193,13 @@ public class ProgressFragment extends Fragment {
         }
 
         static class MonthViewHolder extends RecyclerView.ViewHolder {
-            final CalendarMonthAdapter monthAdapter;
+            final CalendarMonthView monthView;
 
-            MonthViewHolder(@NonNull RecyclerView recyclerView, @NonNull CalendarMonthAdapter monthAdapter) {
-                super(recyclerView);
-                this.monthAdapter = monthAdapter;
+            MonthViewHolder(@NonNull CalendarMonthView monthView) {
+                super(monthView);
+                this.monthView = monthView;
             }
         }
-    }
-
-    public interface OnDateClickListener {
-        void onDateClick(LocalDate date);
     }
 
     private static class ImportantEventsAdapter extends ListAdapter<Task, ImportantEventsAdapter.ViewHolder> {
@@ -291,188 +262,6 @@ public class ProgressFragment extends Fragment {
                 textTime = itemView.findViewById(R.id.textEventTime);
                 colorOnSurface = UiColorUtils.getThemeColor(itemView.getContext(), com.google.android.material.R.attr.colorOnSurface);
             }
-        }
-    }
-
-    private static class CalendarMonthAdapter extends ListAdapter<CalendarDay, CalendarMonthAdapter.ViewHolder> {
-        private final OnCalendarDateClickListener listener;
-        private final LocalDate today;
-        private final LocalDate currentWeekStart;
-        private final LocalDate currentWeekEnd;
-        private final int currentWeekHeightPx;
-        private final int normalHeightPx;
-        private final int colorSurfaceVariant;
-        private final int colorPrimary;
-        private final int colorOnSurface;
-        private final int neutralDotColor;
-        private final boolean isDarkMode;
-
-        interface OnCalendarDateClickListener {
-            void onDateClick(LocalDate date);
-        }
-
-        CalendarMonthAdapter(Context context, OnCalendarDateClickListener listener) {
-            super(new DiffUtil.ItemCallback<CalendarDay>() {
-                @Override
-                public boolean areItemsTheSame(@NonNull CalendarDay oldItem, @NonNull CalendarDay newItem) {
-                    return oldItem.slotIndex == newItem.slotIndex && Objects.equals(oldItem.date, newItem.date);
-                }
-
-                @Override
-                public boolean areContentsTheSame(@NonNull CalendarDay oldItem, @NonNull CalendarDay newItem) {
-                    return oldItem.equals(newItem);
-                }
-            });
-            this.listener = listener;
-            this.today = LocalDate.now();
-            this.currentWeekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-            this.currentWeekEnd = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
-            this.currentWeekHeightPx = (int) TypedValue.applyDimension(
-                    TypedValue.COMPLEX_UNIT_DIP, 90, context.getResources().getDisplayMetrics());
-            this.normalHeightPx = (int) TypedValue.applyDimension(
-                    TypedValue.COMPLEX_UNIT_DIP, 64, context.getResources().getDisplayMetrics());
-            this.colorSurfaceVariant = UiColorUtils.getThemeColor(context, com.google.android.material.R.attr.colorSurfaceVariant);
-            this.colorPrimary = UiColorUtils.getThemeColor(context, androidx.appcompat.R.attr.colorPrimary);
-            this.colorOnSurface = UiColorUtils.getThemeColor(context, com.google.android.material.R.attr.colorOnSurface);
-            this.neutralDotColor = UiColorUtils.getNeutralEventColor(context);
-            this.isDarkMode = UiColorUtils.isDarkMode(context);
-        }
-
-        public void setData(YearMonth month, Map<LocalDate, List<Task>> tasksByDate) {
-            List<CalendarDay> newDays = new ArrayList<>(42);
-            LocalDate firstDay = month.atDay(1);
-            int dayOfWeek = firstDay.getDayOfWeek().getValue();
-            int slotIndex = 0;
-            for (int i = 1; i < dayOfWeek; i++) {
-                newDays.add(new CalendarDay(slotIndex++, null, Collections.emptyList()));
-            }
-            int length = month.lengthOfMonth();
-            for (int i = 1; i <= length; i++) {
-                LocalDate date = month.atDay(i);
-                List<Task> dayTasks = tasksByDate.getOrDefault(date, Collections.emptyList());
-                newDays.add(new CalendarDay(slotIndex++, date, dayTasks));
-            }
-            submitList(newDays);
-        }
-
-        @NonNull
-        @Override
-        public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            View v = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_calendar_day, parent, false);
-            return new ViewHolder(v);
-        }
-
-        @Override
-        public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
-            CalendarDay day = getItem(position);
-            holder.importantHighlight.setVisibility(View.GONE);
-
-            ViewGroup.LayoutParams lp = holder.itemView.getLayoutParams();
-            int targetHeight;
-            if (day.date != null && !day.date.isBefore(currentWeekStart) && !day.date.isAfter(currentWeekEnd)) {
-                targetHeight = currentWeekHeightPx;
-                holder.itemView.setBackgroundColor(colorSurfaceVariant);
-            } else {
-                targetHeight = normalHeightPx;
-                holder.itemView.setBackgroundColor(Color.TRANSPARENT);
-            }
-            if (lp.height != targetHeight) {
-                lp.height = targetHeight;
-                holder.itemView.setLayoutParams(lp);
-            }
-
-            if (day.date == null) {
-                holder.textDay.setText("");
-                holder.containerDots.setDotColors(Collections.emptyList());
-                holder.itemView.setOnClickListener(null);
-                return;
-            }
-
-            holder.textDay.setText(String.valueOf(day.date.getDayOfMonth()));
-
-            Context ctx = holder.itemView.getContext();
-            List<Integer> importantColors = new ArrayList<>(4);
-            List<Task> priorityTasks = new ArrayList<>();
-            int nonImportantEvents = 0;
-
-            for (Task t : day.tasks) {
-                if (t.isImportant() && importantColors.size() < 4) {
-                    importantColors.add(UiColorUtils.getImportantColor(ctx, t.getImportantColor(), R.color.primary));
-                }
-                if (t.getPriority() != null) {
-                    priorityTasks.add(t);
-                } else if (!t.isImportant()) {
-                    nonImportantEvents++;
-                }
-            }
-
-            if (!importantColors.isEmpty()) {
-                holder.importantHighlight.setVisibility(View.VISIBLE);
-                holder.importantHighlight.setColors(importantColors);
-                if (isDarkMode) {
-                    holder.importantHighlight.setBackgroundTintList(ColorStateList.valueOf(colorSurfaceVariant));
-                }
-                holder.textDay.setTextColor(Color.BLACK);
-                holder.textDay.setTypeface(null, android.graphics.Typeface.BOLD);
-            } else if (day.date.equals(today)) {
-                holder.textDay.setTextColor(colorPrimary);
-                holder.textDay.setTypeface(null, android.graphics.Typeface.BOLD);
-            } else {
-                holder.textDay.setTextColor(colorOnSurface);
-                holder.textDay.setTypeface(null, android.graphics.Typeface.NORMAL);
-            }
-
-            priorityTasks.sort(Comparator.comparing(Task::getPriority));
-            List<Integer> dotColors = new ArrayList<>(priorityTasks.size() + nonImportantEvents);
-            for (Task t : priorityTasks) {
-                dotColors.add(UiColorUtils.getPriorityColor(ctx, t.getPriority()));
-            }
-            for (int i = 0; i < nonImportantEvents; i++) {
-                dotColors.add(neutralDotColor);
-            }
-            holder.containerDots.setDotColors(dotColors);
-
-            holder.itemView.setOnClickListener(v -> listener.onDateClick(day.date));
-        }
-
-        static class ViewHolder extends RecyclerView.ViewHolder {
-            final TextView textDay;
-            final CalendarDotsView containerDots;
-            final MultiColorCircleView importantHighlight;
-
-            ViewHolder(View itemView) {
-                super(itemView);
-                textDay = itemView.findViewById(R.id.textDayNumber);
-                containerDots = itemView.findViewById(R.id.containerDots);
-                importantHighlight = itemView.findViewById(R.id.importantHighlight);
-            }
-        }
-    }
-
-    private static class CalendarDay {
-        final int slotIndex;
-        final LocalDate date;
-        final List<Task> tasks;
-
-        CalendarDay(int slotIndex, LocalDate date, List<Task> tasks) {
-            this.slotIndex = slotIndex;
-            this.date = date;
-            this.tasks = tasks;
-        }
-
-        @Override
-        public boolean equals(Object o) {
-            if (this == o) return true;
-            if (o == null || getClass() != o.getClass()) return false;
-            CalendarDay that = (CalendarDay) o;
-            return slotIndex == that.slotIndex
-                    && Objects.equals(date, that.date)
-                    && Objects.equals(tasks, that.tasks);
-        }
-
-        @Override
-        public int hashCode() {
-            return Objects.hash(slotIndex, date, tasks);
         }
     }
 }
