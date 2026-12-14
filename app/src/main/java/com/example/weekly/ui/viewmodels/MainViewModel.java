@@ -65,11 +65,27 @@ public class MainViewModel extends ViewModel {
     private final MutableLiveData<Integer> _weekOffset = new MutableLiveData<>(0);
     public LiveData<Integer> weekOffset = _weekOffset;
 
-    // Ventana deslizante de 3 meses para el calendario (mes anterior, actual y siguiente)
-    private final MutableLiveData<YearMonth> _visibleMonth = new MutableLiveData<>(YearMonth.now());
-    public final LiveData<List<Task>> calendarMonthTasks;
+    // Ventana cacheada de 13 meses (±6 meses) para que deslizar entre meses no dispare queries a SQLite
+    private static final int CALENDAR_WINDOW_HALF_SPAN_MONTHS = 6;
+    private static final int CALENDAR_RECENTER_THRESHOLD_MONTHS = 4;
+    private final MutableLiveData<YearMonth> _calendarWindowCenter = new MutableLiveData<>(YearMonth.now());
+    private final MediatorLiveData<CalendarWindowData> _calendarData = new MediatorLiveData<>();
+    public final LiveData<CalendarWindowData> calendarData = _calendarData;
 
     public final LiveData<List<Task>> remains;
+
+    public static final class CalendarWindowData {
+        public final Map<LocalDate, List<Task>> tasksByDate;
+        public final Map<YearMonth, List<Task>> importantEventsByMonth;
+
+        public CalendarWindowData(
+                Map<LocalDate, List<Task>> tasksByDate,
+                Map<YearMonth, List<Task>> importantEventsByMonth
+        ) {
+            this.tasksByDate = tasksByDate;
+            this.importantEventsByMonth = importantEventsByMonth;
+        }
+    }
 
     @Inject
     public MainViewModel(TaskRepository taskRepository,
@@ -84,14 +100,40 @@ public class MainViewModel extends ViewModel {
         this.executorService = executorService;
 
         this.remains = getRemainsUseCase.executeLive();
-        this.calendarMonthTasks = Transformations.switchMap(_visibleMonth, month -> {
-            YearMonth target = month != null ? month : YearMonth.now();
-            LocalDate rangeStart = target.minusMonths(1).atDay(1);
-            LocalDate rangeEnd = target.plusMonths(1).atEndOfMonth();
+
+        LiveData<List<Task>> calendarRawLive = Transformations.switchMap(_calendarWindowCenter, center -> {
+            YearMonth target = center != null ? center : YearMonth.now();
+            LocalDate rangeStart = target.minusMonths(CALENDAR_WINDOW_HALF_SPAN_MONTHS).atDay(1);
+            LocalDate rangeEnd = target.plusMonths(CALENDAR_WINDOW_HALF_SPAN_MONTHS).atEndOfMonth();
             return taskRepository.findTasksBetweenDatesLive(rangeStart, rangeEnd);
         });
+        _calendarData.addSource(calendarRawLive, this::processCalendarWindow);
 
         setupReactiveWeekPlan();
+    }
+
+    private void processCalendarWindow(List<Task> rawTasks) {
+        if (rawTasks == null) return;
+        executorService.execute(() -> {
+            Map<LocalDate, List<Task>> tasksByDate = new HashMap<>();
+            Map<YearMonth, List<Task>> importantByMonth = new HashMap<>();
+
+            for (Task t : rawTasks) {
+                if (t.getDeadline() == null) continue;
+                LocalDate date = t.getDeadline().toLocalDate();
+                tasksByDate.computeIfAbsent(date, k -> new ArrayList<>()).add(t);
+                if (t.isImportant()) {
+                    YearMonth ym = YearMonth.from(date);
+                    importantByMonth.computeIfAbsent(ym, k -> new ArrayList<>()).add(t);
+                }
+            }
+
+            for (List<Task> events : importantByMonth.values()) {
+                events.sort(java.util.Comparator.comparing(Task::getDeadline));
+            }
+
+            _calendarData.postValue(new CalendarWindowData(tasksByDate, importantByMonth));
+        });
     }
 
     private void setupReactiveWeekPlan() {
@@ -144,8 +186,11 @@ public class MainViewModel extends ViewModel {
     }
 
     public void setVisibleMonth(YearMonth month) {
-        if (month != null && !month.equals(_visibleMonth.getValue())) {
-            _visibleMonth.setValue(month);
+        if (month == null) return;
+        YearMonth currentCenter = _calendarWindowCenter.getValue();
+        if (currentCenter == null
+                || Math.abs(ChronoUnit.MONTHS.between(currentCenter, month)) >= CALENDAR_RECENTER_THRESHOLD_MONTHS) {
+            _calendarWindowCenter.setValue(month);
         }
     }
 
