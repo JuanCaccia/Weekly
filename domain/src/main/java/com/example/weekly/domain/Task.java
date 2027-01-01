@@ -32,6 +32,10 @@ public class Task implements TimeSlot {
     public boolean importante;
     public String importantColor;
 
+    public String syncId;
+    public long updatedAt;
+    public Long deletedAt;
+
     private List<TaskReminder> reminders = new ArrayList<>();
 
     public Task() {}
@@ -168,6 +172,9 @@ public class Task implements TimeSlot {
         task.isEvent = this.isEvent;
         task.importante = this.importante;
         task.importantColor = this.importantColor;
+        task.syncId = this.syncId;
+        task.updatedAt = this.updatedAt;
+        task.deletedAt = this.deletedAt;
         task.reminders = new ArrayList<>(this.reminders);
         return task;
     }

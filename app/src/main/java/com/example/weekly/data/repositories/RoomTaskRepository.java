@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 public class RoomTaskRepository implements TaskRepository {
@@ -28,6 +29,7 @@ public class RoomTaskRepository implements TaskRepository {
     private final TaskDao taskDao;
     private final TaskReminderDao reminderDao;
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ISO_LOCAL_DATE_TIME;
+    private static final long TOMBSTONE_RETENTION_MS = 30L * 24 * 60 * 60 * 1000;
 
     public RoomTaskRepository(AppDatabase database, TaskDao taskDao, TaskReminderDao reminderDao) {
         this.database = database;
@@ -38,9 +40,12 @@ public class RoomTaskRepository implements TaskRepository {
     @Override
     public Task save(Task task) {
         normalizeTimeBlockDefaults(task);
+        long nowMs = System.currentTimeMillis();
 
         database.runInTransaction(() -> {
+            ensureSyncMetadata(task, nowMs);
             TaskEntity entity = TaskMapper.toEntity(task);
+            entity.dirty = true;
             if (entity.id == null || entity.id == 0) {
                 task.id = taskDao.insertTask(entity);
             } else {
@@ -65,12 +70,16 @@ public class RoomTaskRepository implements TaskRepository {
             return Collections.emptyList();
         }
 
+        long nowMs = System.currentTimeMillis();
         List<Task> saved = new ArrayList<>(tasks.size());
         database.runInTransaction(() -> {
             List<TaskEntity> entities = new ArrayList<>(tasks.size());
             for (Task task : tasks) {
                 normalizeTimeBlockDefaults(task);
-                entities.add(TaskMapper.toEntity(task));
+                ensureSyncMetadata(task, nowMs);
+                TaskEntity entity = TaskMapper.toEntity(task);
+                entity.dirty = true;
+                entities.add(entity);
             }
             List<Long> ids = taskDao.insertTasks(entities);
             for (int i = 0; i < tasks.size(); i++) {
@@ -86,6 +95,21 @@ public class RoomTaskRepository implements TaskRepository {
         return saved;
     }
 
+    private void ensureSyncMetadata(Task task, long nowMs) {
+        if (task.syncId == null || task.syncId.isEmpty()) {
+            if (task.id != null && task.id > 0) {
+                String existingSyncId = taskDao.findSyncIdById(task.id);
+                task.syncId = (existingSyncId != null && !existingSyncId.isEmpty())
+                        ? existingSyncId
+                        : UUID.randomUUID().toString();
+            } else {
+                task.syncId = UUID.randomUUID().toString();
+            }
+        }
+        task.updatedAt = nowMs;
+        task.deletedAt = null;
+    }
+
     private void normalizeTimeBlockDefaults(Task task) {
         // Lógica de Drag & Drop: Si pasa de no tener horario a tener uno, duración por defecto 60 min.
         if (task.getStartTime() != null && (task.getDuracionMinutos() == null || task.getDuracionMinutos() == 0)) {
@@ -99,13 +123,14 @@ public class RoomTaskRepository implements TaskRepository {
 
     @Override
     public void deleteById(Long id) {
-        taskDao.deleteById(id);
+        if (id == null) return;
+        taskDao.softDeleteById(id, System.currentTimeMillis());
     }
 
     @Override
     public void deleteAllByIds(List<Long> ids) {
         if (ids == null || ids.isEmpty()) return;
-        taskDao.deleteByIds(ids);
+        taskDao.softDeleteByIds(ids, System.currentTimeMillis());
     }
 
     @Override
@@ -224,7 +249,9 @@ public class RoomTaskRepository implements TaskRepository {
 
     @Override
     public void purgeOldData() {
+        long nowMs = System.currentTimeMillis();
         String thresholdDate = LocalDateTime.now().minusDays(30).format(DATE_TIME_FORMATTER);
-        taskDao.purgeOldTasks(thresholdDate);
+        taskDao.softPurgeOldTasks(thresholdDate, nowMs);
+        taskDao.hardDeleteSyncedTombstones(nowMs - TOMBSTONE_RETENTION_MS);
     }
 }

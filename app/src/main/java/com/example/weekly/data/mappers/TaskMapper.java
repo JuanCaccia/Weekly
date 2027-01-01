@@ -51,6 +51,9 @@ public class TaskMapper {
         task.setEvent(entity.isEvent);
         task.setImportant(entity.isImportant);
         task.setImportantColor(entity.importantColor);
+        task.syncId = entity.syncId;
+        task.updatedAt = entity.updatedAt;
+        task.deletedAt = entity.deletedAt;
         
         return task;
     }
@@ -123,6 +126,10 @@ public class TaskMapper {
         entity.isEvent = task.isEvent();
         entity.isImportant = task.isImportant();
         entity.importantColor = task.getImportantColor();
+
+        entity.syncId = task.syncId;
+        entity.updatedAt = task.updatedAt;
+        entity.deletedAt = task.deletedAt;
         
         return entity;
     }

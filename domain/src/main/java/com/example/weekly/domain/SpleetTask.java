@@ -18,6 +18,9 @@ public class SpleetTask implements TimeSlot {
     public Long spleetHeaderId;
     public boolean isEvent;
     public boolean isImportant;
+    public String syncId;
+    public long updatedAt;
+    public Long deletedAt;
 
     public SpleetTask() {}
 
@@ -33,6 +36,9 @@ public class SpleetTask implements TimeSlot {
             this.spleetHeaderId = other.spleetHeaderId;
             this.isEvent = other.isEvent;
             this.isImportant = other.isImportant;
+            this.syncId = other.syncId;
+            this.updatedAt = other.updatedAt;
+            this.deletedAt = other.deletedAt;
         }
     }
 

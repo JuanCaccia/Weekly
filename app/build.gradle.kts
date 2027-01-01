@@ -55,6 +55,9 @@ dependencies {
     // WorkManager
     implementation(libs.work.runtime)
 
+    // Networking (Cloud Sync)
+    implementation(libs.okhttp)
+
     testImplementation(libs.junit)
     androidTestImplementation(libs.ext.junit)
     androidTestImplementation(libs.espresso.core)

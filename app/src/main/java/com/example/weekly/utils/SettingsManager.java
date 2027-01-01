@@ -21,6 +21,13 @@ public class SettingsManager {
     private static final String KEY_BRIEFING_MINUTE = "briefing_minute";
     private static final String KEY_APP_THEME = "app_theme";
 
+    // Cloud Sync preferences (Hot-Swap: URL + Bearer Token personal)
+    private static final String KEY_SYNC_ENABLED = "sync_enabled";
+    private static final String KEY_SYNC_BASE_URL = "sync_base_url";
+    private static final String KEY_SYNC_API_TOKEN = "sync_api_token";
+    private static final String KEY_LAST_SYNC_AT = "last_sync_at";
+    private static final String KEY_LAST_SYNC_STATUS = "last_sync_status";
+
     private final SharedPreferences prefs;
 
     @Inject
@@ -73,5 +80,46 @@ public class SettingsManager {
 
     public void setAppTheme(int themeMode) {
         prefs.edit().putInt(KEY_APP_THEME, themeMode).apply();
+    }
+
+    public boolean isSyncEnabled() {
+        return prefs.getBoolean(KEY_SYNC_ENABLED, false);
+    }
+
+    public void setSyncEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_SYNC_ENABLED, enabled).apply();
+    }
+
+    public String getSyncBaseUrl() {
+        return prefs.getString(KEY_SYNC_BASE_URL, "");
+    }
+
+    public void setSyncBaseUrl(String baseUrl) {
+        String normalized = baseUrl == null ? "" : baseUrl.trim().replaceAll("/+$", "");
+        prefs.edit().putString(KEY_SYNC_BASE_URL, normalized).apply();
+    }
+
+    public String getSyncApiToken() {
+        return prefs.getString(KEY_SYNC_API_TOKEN, "");
+    }
+
+    public void setSyncApiToken(String token) {
+        prefs.edit().putString(KEY_SYNC_API_TOKEN, token == null ? "" : token.trim()).apply();
+    }
+
+    public long getLastSyncAt() {
+        return prefs.getLong(KEY_LAST_SYNC_AT, 0L);
+    }
+
+    public void setLastSyncAt(long epochMillis) {
+        prefs.edit().putLong(KEY_LAST_SYNC_AT, epochMillis).apply();
+    }
+
+    public String getLastSyncStatus() {
+        return prefs.getString(KEY_LAST_SYNC_STATUS, "");
+    }
+
+    public void setLastSyncStatus(String status) {
+        prefs.edit().putString(KEY_LAST_SYNC_STATUS, status == null ? "" : status).apply();
     }
 }

@@ -20,6 +20,9 @@ public class SpleetTaskMapper {
         task.spleetHeaderId = entity.spleetHeaderId;
         task.isEvent = entity.isEvent;
         task.isImportant = entity.isImportant;
+        task.syncId = entity.syncId;
+        task.updatedAt = entity.updatedAt;
+        task.deletedAt = entity.deletedAt;
         return task;
     }
 
@@ -36,6 +39,9 @@ public class SpleetTaskMapper {
         entity.spleetHeaderId = domain.spleetHeaderId;
         entity.isEvent = domain.isEvent;
         entity.isImportant = domain.isImportant;
+        entity.syncId = domain.syncId;
+        entity.updatedAt = domain.updatedAt;
+        entity.deletedAt = domain.deletedAt;
         return entity;
     }
 }
