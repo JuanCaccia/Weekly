@@ -252,4 +252,30 @@ describe("HTTP Sync API & MCP Worker", () => {
     };
     expect(JSON.parse(deleteJson.result.content[0].text).deleted).toBe(true);
   });
+
+  it("returns 405 Method Not Allowed on GET /mcp (stateless mode) and 202 on notifications/initialized", async () => {
+    const { container } = createTestContainer();
+
+    const getRes = await handleWorkerRequest(
+      new Request("https://weekly.example.workers.dev/mcp", {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${TEST_TOKEN}`,
+          Accept: "text/event-stream",
+        },
+      }),
+      container
+    );
+    expect(getRes.status).toBe(405);
+    expect(getRes.headers.get("Allow")).toBe("POST, OPTIONS");
+
+    const notifRes = await handleWorkerRequest(
+      mcpRequest({
+        jsonrpc: "2.0",
+        method: "notifications/initialized",
+      }),
+      container
+    );
+    expect(notifRes.status).toBe(202);
+  });
 });
