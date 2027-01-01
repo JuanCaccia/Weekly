@@ -1,4 +1,9 @@
-import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
+import {
+  neon,
+  type NeonQueryFunction,
+  type NeonQueryFunctionInTransaction,
+  type NeonQueryInTransaction,
+} from "@neondatabase/serverless";
 import type {
   Priority,
   SpleetHeaderRecord,
@@ -10,36 +15,59 @@ import type {
 import type { WeeklyStorePort } from "../../ports/weeklyStorePort.js";
 
 type Row = Record<string, unknown>;
+type SqlClient = NeonQueryFunction<false, false>;
+type SqlTxn = NeonQueryFunctionInTransaction<false, false>;
 
 /**
- * Adaptador de salida sobre Neon PostgreSQL usando el driver serverless sobre HTTP
- * (compatible nativo con Cloudflare Workers sin conexiones TCP persistentes).
+ * Adaptador de salida sobre Neon PostgreSQL usando el driver serverless sobre HTTP.
+ *
+ * Optimizado para el límite de 50 subrequests del plan gratuito de Cloudflare Workers:
+ * - `pushChanges()` agrupa TODOS los headers, spleet_tasks y tasks en UNA SOLA transacción HTTP
+ *   usando `jsonb_to_recordset` (1 subrequest incluso al sincronizar cientos de tareas).
+ * - `pullChanges()` consulta las 3 tablas en UNA SOLA transacción de lectura (1 subrequest).
+ * - Inicialización lazy de `neon()` para que `/health` nunca falle con Error 1101 si falta el secret.
  */
 export class NeonPostgresStore implements WeeklyStorePort {
-  private readonly sql: NeonQueryFunction<false, false>;
+  private sqlClient: SqlClient | null;
+  private readonly databaseUrl: string;
 
-  constructor(databaseUrl: string) {
-    this.sql = neon(databaseUrl);
+  constructor(databaseUrl: string, sqlClientOverride?: SqlClient) {
+    this.databaseUrl = (databaseUrl ?? "").trim();
+    this.sqlClient = sqlClientOverride ?? null;
+  }
+
+  private getSql(): SqlClient {
+    if (!this.sqlClient) {
+      if (!this.databaseUrl) {
+        throw new Error("DATABASE_URL secret is not configured in Cloudflare Workers.");
+      }
+      this.sqlClient = neon(this.databaseUrl);
+    }
+    return this.sqlClient;
   }
 
   async pullChanges(userId: string, sinceMs: number): Promise<SyncChanges> {
-    const [taskRows, headerRows, spleetTaskRows] = await Promise.all([
-      this.sql`
-        SELECT * FROM tasks
-        WHERE user_id = ${userId} AND updated_at > ${sinceMs}
-        ORDER BY updated_at ASC
-      `,
-      this.sql`
-        SELECT * FROM spleet_headers
-        WHERE user_id = ${userId} AND updated_at > ${sinceMs}
-        ORDER BY updated_at ASC
-      `,
-      this.sql`
-        SELECT * FROM spleet_tasks
-        WHERE user_id = ${userId} AND updated_at > ${sinceMs}
-        ORDER BY updated_at ASC
-      `,
-    ]);
+    const sql = this.getSql();
+    const [taskRows, headerRows, spleetTaskRows] = await sql.transaction(
+      (txn) => [
+        txn`
+          SELECT * FROM tasks
+          WHERE user_id = ${userId} AND updated_at > ${sinceMs}
+          ORDER BY updated_at ASC
+        `,
+        txn`
+          SELECT * FROM spleet_headers
+          WHERE user_id = ${userId} AND updated_at > ${sinceMs}
+          ORDER BY updated_at ASC
+        `,
+        txn`
+          SELECT * FROM spleet_tasks
+          WHERE user_id = ${userId} AND updated_at > ${sinceMs}
+          ORDER BY updated_at ASC
+        `,
+      ],
+      { readOnly: true }
+    );
 
     return {
       tasks: (taskRows as Row[]).map(mapTaskRow),
@@ -49,88 +77,45 @@ export class NeonPostgresStore implements WeeklyStorePort {
   }
 
   async pushChanges(userId: string, changes: SyncChanges): Promise<void> {
-    // 1. Headers primero (para respetar FK de spleet_tasks)
-    for (const header of changes.spleetHeaders) {
-      await this.sql`
-        INSERT INTO spleet_headers (sync_id, user_id, name, updated_at, deleted_at)
-        VALUES (${header.syncId}, ${userId}, ${header.name}, ${header.updatedAt}, ${header.deletedAt})
-        ON CONFLICT (user_id, sync_id) DO UPDATE SET
-          name = EXCLUDED.name,
-          updated_at = EXCLUDED.updated_at,
-          deleted_at = EXCLUDED.deleted_at
-        WHERE EXCLUDED.updated_at >= spleet_headers.updated_at
-      `;
+    const headers = deduplicateLatest(changes.spleetHeaders);
+    const spleetTasks = deduplicateLatest(changes.spleetTasks);
+    const tasks = deduplicateLatest(changes.tasks);
+
+    if (headers.length === 0 && spleetTasks.length === 0 && tasks.length === 0) {
+      return;
     }
 
-    // 2. Spleet tasks
-    for (const st of changes.spleetTasks) {
-      await this.sql`
-        INSERT INTO spleet_tasks (
-          sync_id, user_id, header_sync_id, title, priority, has_time_block,
-          start_time, end_time, day_of_week, is_event, is_important, updated_at, deleted_at
-        )
-        VALUES (
-          ${st.syncId}, ${userId}, ${st.headerSyncId}, ${st.title}, ${st.priority}, ${st.hasTimeBlock},
-          ${st.startTime}, ${st.endTime}, ${st.dayOfWeek}, ${st.isEvent}, ${st.isImportant},
-          ${st.updatedAt}, ${st.deletedAt}
-        )
-        ON CONFLICT (user_id, sync_id) DO UPDATE SET
-          header_sync_id = EXCLUDED.header_sync_id,
-          title = EXCLUDED.title,
-          priority = EXCLUDED.priority,
-          has_time_block = EXCLUDED.has_time_block,
-          start_time = EXCLUDED.start_time,
-          end_time = EXCLUDED.end_time,
-          day_of_week = EXCLUDED.day_of_week,
-          is_event = EXCLUDED.is_event,
-          is_important = EXCLUDED.is_important,
-          updated_at = EXCLUDED.updated_at,
-          deleted_at = EXCLUDED.deleted_at
-        WHERE EXCLUDED.updated_at >= spleet_tasks.updated_at
-      `;
-    }
+    const sql = this.getSql();
+    await sql.transaction((txn) => {
+      const queries: NeonQueryInTransaction[] = [];
 
-    // 3. Tasks (con reminders embebidos en JSONB)
-    await this.upsertTasks(userId, changes.tasks);
+      // 1. Headers primero (para respetar FK de spleet_tasks)
+      if (headers.length > 0) {
+        queries.push(buildUpsertHeadersQuery(txn, userId, headers));
+      }
+
+      // 2. Spleet tasks
+      if (spleetTasks.length > 0) {
+        queries.push(buildUpsertSpleetTasksQuery(txn, userId, spleetTasks));
+      }
+
+      // 3. Tasks (con reminders embebidos en JSONB)
+      if (tasks.length > 0) {
+        queries.push(buildUpsertTasksQuery(txn, userId, tasks));
+      }
+
+      return queries;
+    });
   }
 
   async upsertTasks(userId: string, tasks: readonly TaskRecord[]): Promise<void> {
-    for (const t of tasks) {
-      const remindersJson = JSON.stringify(t.reminders ?? []);
-      await this.sql`
-        INSERT INTO tasks (
-          sync_id, user_id, title, is_completed, priority, deadline,
-          has_time_block, start_time, end_time, is_template, day_of_week,
-          reprogrammed_count, has_collision, is_event, is_important,
-          important_color, reminders, updated_at, deleted_at
-        )
-        VALUES (
-          ${t.syncId}, ${userId}, ${t.title}, ${t.isCompleted}, ${t.priority}, ${t.deadline},
-          ${t.hasTimeBlock}, ${t.startTime}, ${t.endTime}, ${t.isTemplate}, ${t.dayOfWeek},
-          ${t.reprogrammedCount}, ${t.hasCollision}, ${t.isEvent}, ${t.isImportant},
-          ${t.importantColor}, ${remindersJson}::jsonb, ${t.updatedAt}, ${t.deletedAt}
-        )
-        ON CONFLICT (user_id, sync_id) DO UPDATE SET
-          title = EXCLUDED.title,
-          is_completed = EXCLUDED.is_completed,
-          priority = EXCLUDED.priority,
-          deadline = EXCLUDED.deadline,
-          has_time_block = EXCLUDED.has_time_block,
-          start_time = EXCLUDED.start_time,
-          end_time = EXCLUDED.end_time,
-          is_template = EXCLUDED.is_template,
-          day_of_week = EXCLUDED.day_of_week,
-          reprogrammed_count = EXCLUDED.reprogrammed_count,
-          has_collision = EXCLUDED.has_collision,
-          is_event = EXCLUDED.is_event,
-          is_important = EXCLUDED.is_important,
-          important_color = EXCLUDED.important_color,
-          reminders = EXCLUDED.reminders,
-          updated_at = EXCLUDED.updated_at,
-          deleted_at = EXCLUDED.deleted_at
-        WHERE EXCLUDED.updated_at >= tasks.updated_at
-      `;
+    const uniqueTasks = deduplicateLatest(tasks);
+    if (uniqueTasks.length === 0) {
+      return;
     }
+
+    const sql = this.getSql();
+    await sql.transaction((txn) => [buildUpsertTasksQuery(txn, userId, uniqueTasks)]);
   }
 
   async getActiveTasksBetweenDates(
@@ -138,9 +123,10 @@ export class NeonPostgresStore implements WeeklyStorePort {
     startDateIso: string,
     endDateIso: string
   ): Promise<TaskRecord[]> {
+    const sql = this.getSql();
     const startTs = `${startDateIso}T00:00:00`;
     const endTs = `${endDateIso}T23:59:59`;
-    const rows = await this.sql`
+    const rows = await sql`
       SELECT * FROM tasks
       WHERE user_id = ${userId}
         AND deleted_at IS NULL
@@ -153,7 +139,8 @@ export class NeonPostgresStore implements WeeklyStorePort {
   }
 
   async getActiveRemains(userId: string): Promise<TaskRecord[]> {
-    const rows = await this.sql`
+    const sql = this.getSql();
+    const rows = await sql`
       SELECT * FROM tasks
       WHERE user_id = ${userId}
         AND deleted_at IS NULL
@@ -168,7 +155,8 @@ export class NeonPostgresStore implements WeeklyStorePort {
   }
 
   async getTaskBySyncId(userId: string, syncId: string): Promise<TaskRecord | null> {
-    const rows = await this.sql`
+    const sql = this.getSql();
+    const rows = await sql`
       SELECT * FROM tasks
       WHERE user_id = ${userId} AND sync_id = ${syncId}
       LIMIT 1
@@ -178,7 +166,8 @@ export class NeonPostgresStore implements WeeklyStorePort {
   }
 
   async softDeleteTask(userId: string, syncId: string, deletedAtMs: number): Promise<boolean> {
-    const rows = await this.sql`
+    const sql = this.getSql();
+    const rows = await sql`
       UPDATE tasks
       SET deleted_at = ${deletedAtMs}, updated_at = ${deletedAtMs}
       WHERE user_id = ${userId} AND sync_id = ${syncId} AND deleted_at IS NULL
@@ -188,7 +177,8 @@ export class NeonPostgresStore implements WeeklyStorePort {
   }
 
   async listActiveSpleetHeaders(userId: string): Promise<SpleetHeaderRecord[]> {
-    const rows = await this.sql`
+    const sql = this.getSql();
+    const rows = await sql`
       SELECT * FROM spleet_headers
       WHERE user_id = ${userId} AND deleted_at IS NULL
       ORDER BY name ASC
@@ -197,7 +187,8 @@ export class NeonPostgresStore implements WeeklyStorePort {
   }
 
   async getActiveSpleetTasks(userId: string, headerSyncId: string): Promise<SpleetTaskRecord[]> {
-    const rows = await this.sql`
+    const sql = this.getSql();
+    const rows = await sql`
       SELECT * FROM spleet_tasks
       WHERE user_id = ${userId}
         AND header_sync_id = ${headerSyncId}
@@ -206,6 +197,197 @@ export class NeonPostgresStore implements WeeklyStorePort {
     `;
     return (rows as Row[]).map(mapSpleetTaskRow);
   }
+}
+
+/**
+ * Deduplica registros por `syncId` conservando el de mayor `updatedAt`
+ * para evitar el error de PostgreSQL "ON CONFLICT DO UPDATE command cannot affect row a second time".
+ */
+export function deduplicateLatest<T extends { syncId: string; updatedAt: number }>(
+  records: readonly T[]
+): T[] {
+  const byId = new Map<string, T>();
+  for (const item of records) {
+    const existing = byId.get(item.syncId);
+    if (!existing || item.updatedAt >= existing.updatedAt) {
+      byId.set(item.syncId, item);
+    }
+  }
+  return Array.from(byId.values());
+}
+
+function buildUpsertHeadersQuery(
+  sql: SqlTxn,
+  userId: string,
+  headers: readonly SpleetHeaderRecord[]
+) {
+  const payload = JSON.stringify(
+    headers.map((h) => ({
+      sync_id: h.syncId,
+      name: h.name,
+      updated_at: h.updatedAt,
+      deleted_at: h.deletedAt,
+    }))
+  );
+
+  return sql`
+    INSERT INTO spleet_headers (sync_id, user_id, name, updated_at, deleted_at)
+    SELECT x.sync_id, ${userId}, x.name, x.updated_at, x.deleted_at
+    FROM jsonb_to_recordset(${payload}::jsonb) AS x(
+      sync_id TEXT,
+      name TEXT,
+      updated_at BIGINT,
+      deleted_at BIGINT
+    )
+    ON CONFLICT (user_id, sync_id) DO UPDATE SET
+      name = EXCLUDED.name,
+      updated_at = EXCLUDED.updated_at,
+      deleted_at = EXCLUDED.deleted_at
+    WHERE EXCLUDED.updated_at >= spleet_headers.updated_at
+  `;
+}
+
+function buildUpsertSpleetTasksQuery(
+  sql: SqlTxn,
+  userId: string,
+  spleetTasks: readonly SpleetTaskRecord[]
+) {
+  const payload = JSON.stringify(
+    spleetTasks.map((st) => ({
+      sync_id: st.syncId,
+      header_sync_id: st.headerSyncId,
+      title: st.title,
+      priority: st.priority,
+      has_time_block: st.hasTimeBlock,
+      start_time: st.startTime,
+      end_time: st.endTime,
+      day_of_week: st.dayOfWeek,
+      is_event: st.isEvent,
+      is_important: st.isImportant,
+      updated_at: st.updatedAt,
+      deleted_at: st.deletedAt,
+    }))
+  );
+
+  return sql`
+    INSERT INTO spleet_tasks (
+      sync_id, user_id, header_sync_id, title, priority, has_time_block,
+      start_time, end_time, day_of_week, is_event, is_important, updated_at, deleted_at
+    )
+    SELECT
+      x.sync_id, ${userId}, x.header_sync_id, x.title, x.priority, x.has_time_block,
+      x.start_time, x.end_time, x.day_of_week, x.is_event, x.is_important,
+      x.updated_at, x.deleted_at
+    FROM jsonb_to_recordset(${payload}::jsonb) AS x(
+      sync_id TEXT,
+      header_sync_id TEXT,
+      title TEXT,
+      priority TEXT,
+      has_time_block BOOLEAN,
+      start_time TEXT,
+      end_time TEXT,
+      day_of_week INTEGER,
+      is_event BOOLEAN,
+      is_important BOOLEAN,
+      updated_at BIGINT,
+      deleted_at BIGINT
+    )
+    ON CONFLICT (user_id, sync_id) DO UPDATE SET
+      header_sync_id = EXCLUDED.header_sync_id,
+      title = EXCLUDED.title,
+      priority = EXCLUDED.priority,
+      has_time_block = EXCLUDED.has_time_block,
+      start_time = EXCLUDED.start_time,
+      end_time = EXCLUDED.end_time,
+      day_of_week = EXCLUDED.day_of_week,
+      is_event = EXCLUDED.is_event,
+      is_important = EXCLUDED.is_important,
+      updated_at = EXCLUDED.updated_at,
+      deleted_at = EXCLUDED.deleted_at
+    WHERE EXCLUDED.updated_at >= spleet_tasks.updated_at
+  `;
+}
+
+function buildUpsertTasksQuery(
+  sql: SqlTxn,
+  userId: string,
+  tasks: readonly TaskRecord[]
+) {
+  const payload = JSON.stringify(
+    tasks.map((t) => ({
+      sync_id: t.syncId,
+      title: t.title,
+      is_completed: t.isCompleted,
+      priority: t.priority,
+      deadline: t.deadline,
+      has_time_block: t.hasTimeBlock,
+      start_time: t.startTime,
+      end_time: t.endTime,
+      is_template: t.isTemplate,
+      day_of_week: t.dayOfWeek,
+      reprogrammed_count: t.reprogrammedCount,
+      has_collision: t.hasCollision,
+      is_event: t.isEvent,
+      is_important: t.isImportant,
+      important_color: t.importantColor,
+      reminders: t.reminders ?? [],
+      updated_at: t.updatedAt,
+      deleted_at: t.deletedAt,
+    }))
+  );
+
+  return sql`
+    INSERT INTO tasks (
+      sync_id, user_id, title, is_completed, priority, deadline,
+      has_time_block, start_time, end_time, is_template, day_of_week,
+      reprogrammed_count, has_collision, is_event, is_important,
+      important_color, reminders, updated_at, deleted_at
+    )
+    SELECT
+      x.sync_id, ${userId}, x.title, x.is_completed, x.priority, x.deadline,
+      x.has_time_block, x.start_time, x.end_time, x.is_template, x.day_of_week,
+      x.reprogrammed_count, x.has_collision, x.is_event, x.is_important,
+      x.important_color, COALESCE(x.reminders, '[]'::jsonb), x.updated_at, x.deleted_at
+    FROM jsonb_to_recordset(${payload}::jsonb) AS x(
+      sync_id TEXT,
+      title TEXT,
+      is_completed BOOLEAN,
+      priority TEXT,
+      deadline TEXT,
+      has_time_block BOOLEAN,
+      start_time TEXT,
+      end_time TEXT,
+      is_template BOOLEAN,
+      day_of_week INTEGER,
+      reprogrammed_count INTEGER,
+      has_collision BOOLEAN,
+      is_event BOOLEAN,
+      is_important BOOLEAN,
+      important_color TEXT,
+      reminders JSONB,
+      updated_at BIGINT,
+      deleted_at BIGINT
+    )
+    ON CONFLICT (user_id, sync_id) DO UPDATE SET
+      title = EXCLUDED.title,
+      is_completed = EXCLUDED.is_completed,
+      priority = EXCLUDED.priority,
+      deadline = EXCLUDED.deadline,
+      has_time_block = EXCLUDED.has_time_block,
+      start_time = EXCLUDED.start_time,
+      end_time = EXCLUDED.end_time,
+      is_template = EXCLUDED.is_template,
+      day_of_week = EXCLUDED.day_of_week,
+      reprogrammed_count = EXCLUDED.reprogrammed_count,
+      has_collision = EXCLUDED.has_collision,
+      is_event = EXCLUDED.is_event,
+      is_important = EXCLUDED.is_important,
+      important_color = EXCLUDED.important_color,
+      reminders = EXCLUDED.reminders,
+      updated_at = EXCLUDED.updated_at,
+      deleted_at = EXCLUDED.deleted_at
+    WHERE EXCLUDED.updated_at >= tasks.updated_at
+  `;
 }
 
 function mapTaskRow(row: Row): TaskRecord {
