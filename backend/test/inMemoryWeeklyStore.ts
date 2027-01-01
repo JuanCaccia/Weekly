@@ -104,6 +104,20 @@ export class InMemoryWeeklyStore implements WeeklyStorePort {
     return true;
   }
 
+  async softDeleteTasks(
+    userId: string,
+    syncIds: readonly string[],
+    deletedAtMs: number
+  ): Promise<string[]> {
+    const deleted: string[] = [];
+    for (const id of new Set(syncIds)) {
+      if (await this.softDeleteTask(userId, id, deletedAtMs)) {
+        deleted.push(id);
+      }
+    }
+    return deleted;
+  }
+
   async listActiveSpleetHeaders(userId: string): Promise<SpleetHeaderRecord[]> {
     return [...this.headers.values()].filter((h) => h.userId === userId && h.deletedAt === null);
   }

@@ -8,8 +8,11 @@ import type {
   CreateTaskInput,
   DaySchedule,
   FreeSlot,
+  PlanningContext,
   ProjectionResult,
+  SaveSpleetInput,
   SpleetHeaderRecord,
+  SpleetTaskRecord,
   SyncRequest,
   SyncResponse,
   TaskRecord,
@@ -295,8 +298,165 @@ export class WeeklyService {
     return this.store.softDeleteTask(userId, syncId, this.clock());
   }
 
+  async deleteTasks(
+    userId: string,
+    syncIds: readonly string[]
+  ): Promise<{ deletedSyncIds: string[]; notFoundSyncIds: string[] }> {
+    const requested = Array.from(new Set(syncIds.map((s) => s.trim()).filter(Boolean)));
+    if (requested.length === 0) {
+      return { deletedSyncIds: [], notFoundSyncIds: [] };
+    }
+    const deletedSyncIds = await this.store.softDeleteTasks(userId, requested, this.clock());
+    const deletedSet = new Set(deletedSyncIds);
+    const notFoundSyncIds = requested.filter((id) => !deletedSet.has(id));
+    return { deletedSyncIds, notFoundSyncIds };
+  }
+
+  async batchUpdateTasks(
+    userId: string,
+    updates: readonly UpdateTaskInput[]
+  ): Promise<{ updated: TaskRecord[]; rejected: Array<{ syncId: string; reason: string }> }> {
+    const updated: TaskRecord[] = [];
+    const rejected: Array<{ syncId: string; reason: string }> = [];
+
+    for (const item of updates) {
+      const res = await this.moveOrUpdateTask(userId, item);
+      if (res.error) {
+        rejected.push({ syncId: item.syncId, reason: res.error });
+      } else if (res.updated) {
+        updated.push(res.updated);
+      }
+    }
+
+    return { updated, rejected };
+  }
+
+  async getPlanningContext(
+    userId: string,
+    referenceDateIso: string,
+    freeSlotMinMinutes = 30
+  ): Promise<PlanningContext> {
+    const [schedule, remains, spleets] = await Promise.all([
+      this.getWeekSchedule(userId, referenceDateIso, freeSlotMinMinutes),
+      this.getRemains(userId),
+      this.listSpleets(userId),
+    ]);
+
+    return {
+      weekStart: schedule.weekStart,
+      weekEnd: schedule.weekEnd,
+      days: schedule.days,
+      remains,
+      spleets,
+    };
+  }
+
   async listSpleets(userId: string): Promise<SpleetHeaderRecord[]> {
     return this.store.listActiveSpleetHeaders(userId);
+  }
+
+  async getSpleetTasks(userId: string, headerSyncId: string): Promise<SpleetTaskRecord[]> {
+    return this.store.getActiveSpleetTasks(userId, headerSyncId);
+  }
+
+  async saveSpleet(
+    userId: string,
+    input: SaveSpleetInput
+  ): Promise<{
+    header: SpleetHeaderRecord;
+    savedTasks: SpleetTaskRecord[];
+    rejected: Array<{ title: string; reason: string }>;
+  }> {
+    const name = input.name.trim();
+    if (!name) {
+      throw new Error("El nombre del Spleet es obligatorio.");
+    }
+
+    const nowMs = this.clock();
+    const headerSyncId = input.headerSyncId?.trim() || this.idFactory();
+
+    const header: SpleetHeaderRecord = {
+      syncId: headerSyncId,
+      userId,
+      name,
+      updatedAt: nowMs,
+      deletedAt: null,
+    };
+
+    // Si estamos actualizando un Spleet existente, marcar sus tareas previas como eliminadas
+    const previousTasks = input.headerSyncId
+      ? await this.store.getActiveSpleetTasks(userId, headerSyncId)
+      : [];
+    const tombstones: SpleetTaskRecord[] = previousTasks.map((prev) => ({
+      ...prev,
+      updatedAt: nowMs,
+      deletedAt: nowMs,
+    }));
+
+    const slotsByDay = new Map<number, TimeSlot[]>();
+    const savedTasks: SpleetTaskRecord[] = [];
+    const rejected: Array<{ title: string; reason: string }> = [];
+
+    for (const item of input.tasks) {
+      const title = item.title.trim();
+      if (!title) {
+        rejected.push({ title: item.title, reason: "El título es obligatorio." });
+        continue;
+      }
+
+      const isEvent = Boolean(item.isEvent);
+      const startTime = normalizeTime(item.startTime);
+      const endTime = normalizeTime(item.endTime);
+      const hasTimeBlock = Boolean(item.hasTimeBlock ?? (startTime && endTime));
+
+      if (hasTimeBlock) {
+        if (!startTime || !endTime) {
+          rejected.push({ title, reason: "Bloque horario incompleto: falta startTime o endTime." });
+          continue;
+        }
+        try {
+          validateTimeRange(startTime, endTime);
+        } catch (err) {
+          rejected.push({ title, reason: (err as Error).message });
+          continue;
+        }
+
+        const daySlots = slotsByDay.get(item.dayOfWeek) ?? [];
+        if (hasCollision(startTime, endTime, daySlots)) {
+          rejected.push({
+            title,
+            reason: `Colisión horaria en día ${item.dayOfWeek} entre ${startTime} y ${endTime}.`,
+          });
+          continue;
+        }
+        daySlots.push({ startTime, endTime });
+        slotsByDay.set(item.dayOfWeek, daySlots);
+      }
+
+      savedTasks.push({
+        syncId: this.idFactory(),
+        userId,
+        headerSyncId,
+        title,
+        priority: isEvent ? null : (item.priority ?? "MEDIUM"),
+        hasTimeBlock,
+        startTime: hasTimeBlock ? startTime : null,
+        endTime: hasTimeBlock ? endTime : null,
+        dayOfWeek: item.dayOfWeek,
+        isEvent,
+        isImportant: isEvent && Boolean(item.isImportant),
+        updatedAt: nowMs,
+        deletedAt: null,
+      });
+    }
+
+    await this.store.pushChanges(userId, {
+      tasks: [],
+      spleetHeaders: [header],
+      spleetTasks: [...tombstones, ...savedTasks],
+    });
+
+    return { header, savedTasks, rejected };
   }
 
   async projectSpleetToWeek(

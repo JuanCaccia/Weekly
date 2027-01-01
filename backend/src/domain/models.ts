@@ -115,3 +115,28 @@ export interface ProjectionResult {
   savedTasks: TaskRecord[];
   skippedCollisions: string[];
 }
+
+export interface SaveSpleetTaskInput {
+  title: string;
+  dayOfWeek: number; // 1 = Monday .. 7 = Sunday
+  isEvent?: boolean;
+  priority?: Priority | null;
+  isImportant?: boolean;
+  hasTimeBlock?: boolean;
+  startTime?: string | null;
+  endTime?: string | null;
+}
+
+export interface SaveSpleetInput {
+  headerSyncId?: string;
+  name: string;
+  tasks: readonly SaveSpleetTaskInput[];
+}
+
+export interface PlanningContext {
+  weekStart: string;
+  weekEnd: string;
+  days: DaySchedule[];
+  remains: TaskRecord[];
+  spleets: SpleetHeaderRecord[];
+}

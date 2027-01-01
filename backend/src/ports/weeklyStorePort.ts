@@ -19,6 +19,7 @@ export interface WeeklyStorePort {
   getTaskBySyncId(userId: string, syncId: string): Promise<TaskRecord | null>;
   upsertTasks(userId: string, tasks: readonly TaskRecord[]): Promise<void>;
   softDeleteTask(userId: string, syncId: string, deletedAtMs: number): Promise<boolean>;
+  softDeleteTasks(userId: string, syncIds: readonly string[], deletedAtMs: number): Promise<string[]>;
 
   listActiveSpleetHeaders(userId: string): Promise<SpleetHeaderRecord[]>;
   getActiveSpleetTasks(userId: string, headerSyncId: string): Promise<SpleetTaskRecord[]>;
