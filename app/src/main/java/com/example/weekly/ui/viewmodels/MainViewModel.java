@@ -1,5 +1,6 @@
 package com.example.weekly.ui.viewmodels;
 
+import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -17,6 +18,7 @@ import com.example.weekly.domain.TaskRepository;
 import com.example.weekly.domain.TimeSlot;
 import com.example.weekly.domain.utils.TimeGridUtils;
 import com.example.weekly.ui.models.DayPlan;
+import com.example.weekly.utils.SyncWorker;
 import com.example.weekly.utils.TaskAlarmScheduler;
 
 import java.time.DayOfWeek;
@@ -38,9 +40,11 @@ import java.util.stream.Collectors;
 import javax.inject.Inject;
 
 import dagger.hilt.android.lifecycle.HiltViewModel;
+import dagger.hilt.android.qualifiers.ApplicationContext;
 
 @HiltViewModel
 public class MainViewModel extends ViewModel {
+    private final Context appContext;
     private final TaskRepository taskRepository;
     private final GetRemainsUseCase getRemainsUseCase;
     private final HeatmapService heatmapService;
@@ -88,11 +92,13 @@ public class MainViewModel extends ViewModel {
     }
 
     @Inject
-    public MainViewModel(TaskRepository taskRepository,
+    public MainViewModel(@ApplicationContext Context appContext,
+                         TaskRepository taskRepository,
                          GetRemainsUseCase getRemainsUseCase,
                          HeatmapService heatmapService,
                          TaskAlarmScheduler taskAlarmScheduler,
                          ExecutorService executorService) {
+        this.appContext = appContext;
         this.taskRepository = taskRepository;
         this.getRemainsUseCase = getRemainsUseCase;
         this.heatmapService = heatmapService;
@@ -234,6 +240,7 @@ public class MainViewModel extends ViewModel {
             if (updatedTask != null) {
                 taskAlarmScheduler.scheduleTaskAlarm(updatedTask);
             }
+            SyncWorker.triggerImmediateSync(appContext);
         });
     }
 
@@ -243,6 +250,7 @@ public class MainViewModel extends ViewModel {
             if (savedTask != null) {
                 taskAlarmScheduler.scheduleTaskAlarm(savedTask);
             }
+            SyncWorker.triggerImmediateSync(appContext);
         });
     }
 
@@ -290,6 +298,7 @@ public class MainViewModel extends ViewModel {
             if (savedTask != null) {
                 taskAlarmScheduler.scheduleTaskAlarm(savedTask);
             }
+            SyncWorker.triggerImmediateSync(appContext);
             mainHandler.post(() -> onResult.accept(true));
         });
     }
@@ -299,6 +308,7 @@ public class MainViewModel extends ViewModel {
             if (task.id != null) {
                 taskAlarmScheduler.cancelAlarm(task);
                 taskRepository.deleteById(task.id);
+                SyncWorker.triggerImmediateSync(appContext);
             }
         });
     }
@@ -308,6 +318,7 @@ public class MainViewModel extends ViewModel {
             taskRepository.findById(taskId).ifPresent(task -> {
                 taskAlarmScheduler.cancelAlarm(task);
                 taskRepository.deleteById(taskId);
+                SyncWorker.triggerImmediateSync(appContext);
             });
         });
     }
@@ -367,6 +378,7 @@ public class MainViewModel extends ViewModel {
                 if (savedTask != null) {
                     taskAlarmScheduler.scheduleTaskAlarm(savedTask);
                 }
+                SyncWorker.triggerImmediateSync(appContext);
             });
         });
     }

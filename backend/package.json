@@ -1,0 +1,25 @@
+{
+  "name": "weekly-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Hexagonal Sync API + MCP Server for Weekly (Cloudflare Workers + Neon PostgreSQL)",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.1",
+    "@neondatabase/serverless": "^0.10.4",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250501.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.4",
+    "wrangler": "^4.14.0"
+  }
+}

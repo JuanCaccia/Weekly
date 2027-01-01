@@ -13,7 +13,11 @@ import androidx.room.PrimaryKey;
         childColumns = "spleetHeaderId",
         onDelete = ForeignKey.CASCADE
     ),
-    indices = {@Index("spleetHeaderId")}
+    indices = {
+        @Index("spleetHeaderId"),
+        @Index("syncId"),
+        @Index("dirty")
+    }
 )
 public class SpleetTaskEntity {
     @PrimaryKey(autoGenerate = true)
@@ -30,4 +34,9 @@ public class SpleetTaskEntity {
     public boolean isImportant;
     
     public Long spleetHeaderId;
+
+    public String syncId;
+    public long updatedAt;
+    public Long deletedAt;
+    public boolean dirty;
 }

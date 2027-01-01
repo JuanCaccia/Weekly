@@ -23,7 +23,7 @@ import com.example.weekly.data.local.entities.TaskReminderEntity;
                 SpleetHeaderEntity.class,
                 TaskReminderEntity.class
         },
-        version = 17,
+        version = 18,
         exportSchema = false
 )
 @TypeConverters({Converters.class})
@@ -44,6 +44,38 @@ public abstract class AppDatabase extends RoomDatabase {
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_tasks_isTemplate_deadline` ON `tasks` (`isTemplate`, `deadline`)");
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_tasks_isTemplate_isCompleted_isEvent` ON `tasks` (`isTemplate`, `isCompleted`, `isEvent`)");
             db.execSQL("DROP TABLE IF EXISTS `events`");
+        }
+    };
+
+    /**
+     * Migración no destructiva v17 -> v18:
+     * - Agrega columnas de sincronización en la nube (`syncId`, `updatedAt`, `deletedAt`, `dirty`)
+     *   a `tasks`, `spleet_headers` y `spleet_tasks`.
+     * - Las filas preexistentes quedan marcadas con `dirty = 1` para subirse en el primer sync.
+     */
+    public static final Migration MIGRATION_17_18 = new Migration(17, 18) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase db) {
+            db.execSQL("ALTER TABLE `tasks` ADD COLUMN `syncId` TEXT");
+            db.execSQL("ALTER TABLE `tasks` ADD COLUMN `updatedAt` INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("ALTER TABLE `tasks` ADD COLUMN `deletedAt` INTEGER");
+            db.execSQL("ALTER TABLE `tasks` ADD COLUMN `dirty` INTEGER NOT NULL DEFAULT 1");
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_tasks_syncId` ON `tasks` (`syncId`)");
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_tasks_dirty` ON `tasks` (`dirty`)");
+
+            db.execSQL("ALTER TABLE `spleet_headers` ADD COLUMN `syncId` TEXT");
+            db.execSQL("ALTER TABLE `spleet_headers` ADD COLUMN `updatedAt` INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("ALTER TABLE `spleet_headers` ADD COLUMN `deletedAt` INTEGER");
+            db.execSQL("ALTER TABLE `spleet_headers` ADD COLUMN `dirty` INTEGER NOT NULL DEFAULT 1");
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_spleet_headers_syncId` ON `spleet_headers` (`syncId`)");
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_spleet_headers_dirty` ON `spleet_headers` (`dirty`)");
+
+            db.execSQL("ALTER TABLE `spleet_tasks` ADD COLUMN `syncId` TEXT");
+            db.execSQL("ALTER TABLE `spleet_tasks` ADD COLUMN `updatedAt` INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("ALTER TABLE `spleet_tasks` ADD COLUMN `deletedAt` INTEGER");
+            db.execSQL("ALTER TABLE `spleet_tasks` ADD COLUMN `dirty` INTEGER NOT NULL DEFAULT 1");
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_spleet_tasks_syncId` ON `spleet_tasks` (`syncId`)");
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_spleet_tasks_dirty` ON `spleet_tasks` (`dirty`)");
         }
     };
 }

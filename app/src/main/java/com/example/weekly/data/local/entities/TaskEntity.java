@@ -8,7 +8,9 @@ import androidx.room.PrimaryKey;
         tableName = "tasks",
         indices = {
                 @Index({"isTemplate", "deadline"}),
-                @Index({"isTemplate", "isCompleted", "isEvent"})
+                @Index({"isTemplate", "isCompleted", "isEvent"}),
+                @Index("syncId"),
+                @Index("dirty")
         }
 )
 public class TaskEntity {
@@ -32,4 +34,9 @@ public class TaskEntity {
     public boolean isEvent;
     public boolean isImportant;
     public String importantColor;
+
+    public String syncId;
+    public long updatedAt;
+    public Long deletedAt;
+    public boolean dirty;
 }

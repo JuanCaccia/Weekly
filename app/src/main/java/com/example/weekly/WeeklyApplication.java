@@ -7,6 +7,7 @@ import androidx.work.Configuration;
 
 import com.example.weekly.utils.NotificationHelper;
 import com.example.weekly.utils.DailyBriefingWorker;
+import com.example.weekly.utils.SyncWorker;
 
 import javax.inject.Inject;
 
@@ -23,6 +24,7 @@ public class WeeklyApplication extends Application implements Configuration.Prov
         super.onCreate();
         NotificationHelper.createNotificationChannels(this);
         DailyBriefingWorker.scheduleIfNeeded(this);
+        SyncWorker.scheduleIfEnabled(this);
     }
 
     @NonNull

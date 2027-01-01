@@ -8,6 +8,9 @@ import java.util.Objects;
 public class SpleetHeader {
     public Long id;
     public String name;
+    public String syncId;
+    public long updatedAt;
+    public Long deletedAt;
 
     public SpleetHeader() {}
 

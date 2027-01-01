@@ -13,20 +13,24 @@ App Android de productividad semanal centrada en la planificación visual por bl
 - **Notificaciones y Resumen Diario**:
   - Alarmas exactas vía `AlarmManager` con soporte para múltiples recordatorios previos o en fecha/hora específica, reprogramación automática al reiniciar el teléfono (`BootReceiver`) y acción rápida *"Completar"* desde la notificación.
   - Resumen diario programable mediante `WorkManager` (`DailyBriefingWorker`) con depuración periódica de tareas antiguas (> 30 días).
+- **Sincronización en la Nube y Planificación por IA (MCP)**:
+  - Sincronización incremental bidireccional (Last-Write-Wins + *soft-delete*) entre Room (Android) y **Neon PostgreSQL** a través de un **Cloudflare Worker** (`POST /api/v1/sync`), configurable desde *Ajustes → Sincronización en la nube*.
+  - Servidor **MCP remoto (Streamable HTTP)** en `/mcp` con 8 herramientas (`get_week_schedule`, `find_free_slots`, `get_remains`, `create_tasks`, `move_or_update_task`, `delete_task`, `list_spleets`, `project_spleet`) para planificar semanas directo desde Antigravity, Gemini o Claude con validación de colisiones.
 - **Temas**: Claro, Oscuro y Predeterminado del sistema (paleta Material 3 en violetas pastel).
 
 ---
 
 ## Arquitectura y Stack Técnico
 
-- **Lenguaje**: Java 11 (con `coreLibraryDesugaring` para `java.time` desde API 24).
+- **Lenguaje**: Java 11 (Android, con `coreLibraryDesugaring` para `java.time` desde API 24) + TypeScript (backend Cloud Sync + MCP en `backend/`).
 - **UI**: Android XML Views + Material 3 + Custom Views (`TimelineBackgroundView`, `CalendarMonthView`).
-- **Arquitectura Hexagonal** en 2 módulos Gradle:
-  - `:domain`: modelos de dominio (`Task`, `SpleetTask`, `SpleetHeader`, `TaskReminder`, `Priority`), puertos (`TaskRepository`, `SpleetRepository`) y casos de uso/servicios (`ProjectWeekUseCase`, `SpleetEngine`, `CollisionDetector`, `HeatmapService`, `GetRemainsUseCase`, `TimeGridUtils`).
-  - `:app`: infraestructura y presentación (Room, Hilt, WorkManager, ViewModels, Fragments, Adapters, Receivers y Views).
-- **Persistencia**: Room `2.6.1` (esquema v17 con índices compuestos y migración explícita `MIGRATION_16_17`, sin migración destructiva).
+- **Arquitectura Hexagonal (Hot-Swap)** en 2 módulos Gradle + backend independiente:
+  - `:domain`: modelos de dominio (`Task`, `SpleetTask`, `SpleetHeader`, `TaskReminder`, `Priority`), puertos (`TaskRepository`, `SpleetRepository`, `SyncGateway`, `SyncAuthProvider`) y casos de uso/servicios (`ProjectWeekUseCase`, `SpleetEngine`, `CollisionDetector`, `HeatmapService`, `GetRemainsUseCase`, `TimeGridUtils`).
+  - `:app`: infraestructura y presentación (Room, Hilt, WorkManager, OkHttp, `SyncCoordinator`, ViewModels, Fragments, Adapters, Receivers y Views).
+  - `backend/`: Worker hexagonal de Cloudflare + Neon PostgreSQL (`AuthPort`, `WeeklyStorePort`, `WeeklyService`, Sync HTTP API y MCP Server), desacoplado de Gradle para poder extraerse o escalar a multi-usuario cambiando únicamente el adaptador de autenticación.
+- **Persistencia**: Room `2.6.1` (esquema v18 con índices compuestos y migraciones explícitas `MIGRATION_16_17` y `MIGRATION_17_18`, sin migración destructiva).
 - **Inyección de dependencias**: Dagger Hilt `2.51.1` + `hilt-work`.
-- **Concurrencia**: `ExecutorService` compartido inyectado por Hilt, consultas reactivas acotadas por ventana visible (`Transformations.switchMap`) y operaciones asíncronas en diálogos y `BroadcastReceiver` (`goAsync()`).
+- **Concurrencia**: `ExecutorService` compartido inyectado por Hilt, consultas reactivas acotadas por ventana visible (`Transformations.switchMap`), `SyncWorker` periódico/debounced y operaciones asíncronas en diálogos y `BroadcastReceiver` (`goAsync()`).
 
 ### Estructura del proyecto
 
@@ -34,19 +38,26 @@ App Android de productividad semanal centrada en la planificación visual por bl
 Weekly/
 ├── domain/                       # Lógica de negocio, modelos y contratos (puertos)
 │   └── src/
-│       ├── main/java/.../domain/
+│       ├── main/java/.../domain/ # Modelos, puertos de repositorio/sync y casos de uso
 │       └── test/java/.../domain/ # Tests unitarios de dominio
-├── app/                          # Capa Android (Room, Hilt, UI, Alarmas, Workers)
+├── app/                          # Capa Android (Room, Hilt, UI, Sync, Alarmas, Workers)
 │   └── src/main/
 │       ├── java/com/example/weekly/
-│       │   ├── data/             # AppDatabase, DAOs, Entities, Mappers, Repositories
-│       │   ├── di/               # DataModule (Hilt)
+│       │   ├── data/             # AppDatabase (v18), DAOs, Entities, Mappers, Repositories, sync/
+│       │   ├── di/               # DataModule (Hilt, composición Hot-Swap)
 │       │   ├── receivers/        # AlarmReceiver, BootReceiver
 │       │   ├── ui/               # Fragments, Adapters, Dialogs, ViewModels, Views, Utils
-│       │   └── utils/            # TaskAlarmScheduler, DailyBriefingWorker, NotificationHelper, SettingsManager
+│       │   └── utils/            # TaskAlarmScheduler, DailyBriefingWorker, SyncWorker, SettingsManager
 │       └── res/                  # Layouts, drawables, temas y colores (day/night)
+├── backend/                      # Backend Cloud Sync + MCP (Cloudflare Workers + Neon PostgreSQL)
+│   ├── sql/001_init.sql          # Esquema multi-tenant idempotente para Neon
+│   ├── src/                      # Dominio TS, puertos, adaptadores (Neon, Auth, Sync HTTP, MCP)
+│   ├── test/                     # Tests unitarios e integración con Vitest
+│   └── README.md                 # Guía rápida de deploy en Neon + Cloudflare + cliente MCP
 └── gradle/libs.versions.toml     # Catálogo de dependencias y versiones
 ```
+
+> Para desplegar el backend en Neon + Cloudflare Workers y conectar Antigravity / Gemini / Claude por MCP, consultá [`backend/README.md`](./backend/README.md).
 
 ---
 
@@ -160,7 +171,7 @@ Si preferís instalarlo sin conectar el celular por ADB:
 1. **Permisos**:
    - Aceptar el permiso de **Notificaciones** al iniciar (Android 13+).
    - Para alarmas puntuales en Android 12+, verificar en *Ajustes → Apps → Weekly → Alarmas y recordatorios* que esté permitido.
-2. **Migración de base de datos (v16 → v17)**:
+2. **Migración de base de datos (v16 → v17 → v18)**:
    - Si ya tenías Weekly instalada desde `main` con la misma firma debug, instalá encima y verificá que se conserven todas tus tareas, recordatorios y Spleets intactos.
 3. **Timeline y Drag & Drop**:
    - Expandir días, marcar/desmarcar checkboxes repetidamente (verificar ausencia de parpadeos o estados cruzados al scrollear), arrastrar bloques entre horarios/días/semanas y probar tareas que terminen a las `00:00`.
@@ -168,19 +179,21 @@ Si preferís instalarlo sin conectar el celular por ADB:
    - Deslizar varios meses en *Progreso*, tocar un día para saltar a *Semana*, y alternar entre pestañas comprobando que el estado y scroll se conserven.
 5. **Creación/Edición y Spleets**:
    - Crear/editar actividades con y sin colisión horaria, proyectar un Spleet sobre una semana y probar notificaciones/acción *"Completar"*.
+6. **Sincronización en la nube & MCP**:
+   - En *Ajustes → Sincronización en la nube*, ingresar la URL del Worker de Cloudflare y el `WEEKLY_API_TOKEN`, activar el switch y tocar *Sincronizar ahora*.
+   - Crear o mover una tarea desde un chat conectado por MCP (`/mcp`) y volver a abrir Weekly (o tocar *Sincronizar ahora*) para verificar que aparezca en el calendario con su alarma programada.
 
 ### Ver logs en tiempo real desde el celular
 
 ```bash
-adb logcat -s TaskAlarmScheduler:D AlarmReceiver:D BootReceiver:D DailyBriefingWorker:E DayViewHolder:E TimelineBackgroundView:E
+adb logcat -s SyncCoordinator:D TaskAlarmScheduler:D AlarmReceiver:D BootReceiver:D DailyBriefingWorker:E DayViewHolder:E TimelineBackgroundView:E
 ```
 
 ---
 
-## Tests unitarios
+## Tests unitarios e integración
 
-Para ejecutar toda la suite de tests unitarios (dominio + app):
-
+### Android (dominio + app)
 ```bash
 ./gradlew :domain:testDebugUnitTest :app:testDebugUnitTest
 ```
@@ -191,3 +204,16 @@ Suites incluidas:
 - `ProjectWeekUseCaseTest` (proyección semanal con consulta única, colisiones intra-lote y *undo* en lote)
 - `SpleetEngineTest` (proyección de plantillas `WeekTemplate` y `SpleetTask`)
 - `TimeGridUtilsTest` (clamping de horarios y límites de 24h)
+- `SyncModelsTest` (preservación de `syncId` en copias, reinicio en instancias proyectadas y estados de `SyncOutcome`)
+
+### Backend Cloud Sync + MCP
+```bash
+cd backend
+npm run typecheck
+npm test
+```
+
+Suites incluidas:
+- `collisionDetector.test.ts` (paridad con Java incluyendo medianoche `00:00`)
+- `weeklyService.test.ts` (push/pull incremental, LWW, detección de colisiones y proyección de Spleets)
+- `httpAndMcp.test.ts` (`/health`, `/api/v1/sync` con auth Bearer y ciclo MCP completo `initialize` → `tools/list` → `tools/call`)
