@@ -18,6 +18,7 @@ import androidx.core.splashscreen.SplashScreen;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 
+import com.example.weekly.data.sync.SyncCoordinator;
 import com.example.weekly.ui.fragments.ProgressFragment;
 import com.example.weekly.ui.fragments.RemainsFragment;
 import com.example.weekly.ui.fragments.SettingsFragment;
@@ -40,6 +41,9 @@ public class MainActivity extends AppCompatActivity {
     
     @Inject
     SettingsManager settingsManager;
+
+    @Inject
+    SyncCoordinator syncCoordinator;
     
     private static final String STATE_ACTIVE_TAB_TAG = "active_tab_tag";
     private static final String TAG_WEEK = "tab_week";
@@ -87,6 +91,12 @@ public class MainActivity extends AppCompatActivity {
         com.example.weekly.utils.NotificationHelper.createNotificationChannels(this);
 
         checkNotificationPermission();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        syncCoordinator.syncAsync(true, null);
     }
 
     @Override

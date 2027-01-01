@@ -16,6 +16,7 @@ import com.example.weekly.domain.SpleetRepository;
 import com.example.weekly.domain.SpleetTask;
 import com.example.weekly.domain.Task;
 import com.example.weekly.domain.TimeSlot;
+import com.example.weekly.utils.SyncWorker;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -97,6 +98,7 @@ public class SpleetViewModel extends AndroidViewModel {
             SpleetHeader newHeader = new SpleetHeader(null, name);
             repository.saveHeader(newHeader);
             _currentHeaderId.postValue(newHeader.id);
+            SyncWorker.triggerImmediateSync(getApplication());
         });
     }
 
@@ -122,6 +124,7 @@ public class SpleetViewModel extends AndroidViewModel {
                         ensureDefaultHeader();
                     }
                 }
+                SyncWorker.triggerImmediateSync(getApplication());
             }
         });
     }
@@ -136,13 +139,17 @@ public class SpleetViewModel extends AndroidViewModel {
             executorService.execute(() -> {
                 SpleetHeader header = new SpleetHeader(currentId, name);
                 repository.saveHeader(header);
+                SyncWorker.triggerImmediateSync(getApplication());
             });
         }
     }
 
     public void saveSpleetTask(SpleetTask task) {
         task.spleetHeaderId = _currentHeaderId.getValue();
-        executorService.execute(() -> repository.save(task));
+        executorService.execute(() -> {
+            repository.save(task);
+            SyncWorker.triggerImmediateSync(getApplication());
+        });
     }
 
     /**
@@ -166,12 +173,16 @@ public class SpleetViewModel extends AndroidViewModel {
                 }
             }
             repository.save(task);
+            SyncWorker.triggerImmediateSync(getApplication());
             mainHandler.post(() -> onResult.accept(true));
         });
     }
 
     public void deleteSpleetTask(SpleetTask task) {
-        executorService.execute(() -> repository.delete(task));
+        executorService.execute(() -> {
+            repository.delete(task);
+            SyncWorker.triggerImmediateSync(getApplication());
+        });
     }
 
     public void applyToNextWeek() {
@@ -192,6 +203,9 @@ public class SpleetViewModel extends AndroidViewModel {
                 } else {
                     _collisionNotifications.postValue(new ArrayList<>()); // Éxito sin colisiones
                 }
+                if (!result.savedTasks.isEmpty()) {
+                    SyncWorker.triggerImmediateSync(getApplication());
+                }
             }
         });
     }
@@ -202,6 +216,7 @@ public class SpleetViewModel extends AndroidViewModel {
             executorService.execute(() -> {
                 projectWeekUseCase.undoProjection(tasksToUndo);
                 _lastProjectedTasks.postValue(null);
+                SyncWorker.triggerImmediateSync(getApplication());
             });
         }
     }
