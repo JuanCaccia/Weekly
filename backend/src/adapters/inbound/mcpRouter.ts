@@ -276,6 +276,29 @@ export async function handleMcpRequest(
     return jsonResponse({ error: "Unauthorized" }, 401);
   }
 
+  // En modo stateless (Cloudflare Workers), el servidor no mantiene streams SSE standalone.
+  // Según la especificación MCP Streamable HTTP, GET/DELETE deben devolver 405 Method Not Allowed
+  // para que el cliente (ej. agy) deshabilite el stream SSE y opere normalmente vía POST.
+  if (request.method !== "POST") {
+    return new Response(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        error: {
+          code: -32000,
+          message: "Method not allowed: stateless MCP server only supports POST.",
+        },
+        id: null,
+      }),
+      {
+        status: 405,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          Allow: "POST, OPTIONS",
+        },
+      }
+    );
+  }
+
   const server = buildWeeklyMcpServer(container, user.userId);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
