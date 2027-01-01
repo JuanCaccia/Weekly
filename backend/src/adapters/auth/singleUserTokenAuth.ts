@@ -6,10 +6,14 @@ import type { AuthenticatedUser, AuthPort } from "../../ports/authPort.js";
  * Reemplazable en container.ts por un adaptador JWT/OAuth al comercializar.
  */
 export class SingleUserTokenAuth implements AuthPort {
+  private readonly expectedToken: string;
+
   constructor(
-    private readonly expectedToken: string,
+    expectedToken: string,
     private readonly defaultUserId = "owner"
-  ) {}
+  ) {
+    this.expectedToken = (expectedToken ?? "").trim();
+  }
 
   async authenticate(request: Request): Promise<AuthenticatedUser | null> {
     if (!this.expectedToken) {
