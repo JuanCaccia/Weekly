@@ -30,7 +30,7 @@ flowchart TB
         direction TB
         UI["UI / ViewModels / Workers<br/>(SyncCoordinator, SyncWorker)"]
         Domain["<b>:domain</b><br/>Modelos y Casos de Uso"]
-        Ports["<b>Puertos</b><br/>TaskRepository · SyncGateway · SyncAuthProvider"]
+        Ports["<b>Puertos</b><br/>Task/SpleetRepository · SyncGateway · SyncAuthProvider"]
         Room["Room Adapter<br/>(SQLite v18 · Offline-first)"]
         OkHttp["OkHttp Adapter<br/>(Hot-Swap Sync Client)"]
 
@@ -46,22 +46,23 @@ flowchart TB
 
     subgraph Backend ["Backend Hexagonal (Cloudflare Workers · TS)"]
         direction TB
-        SyncAPI["Sync HTTP API<br/>POST /api/v1/sync"]
         MCPServer["MCP Server (Streamable HTTP)<br/>/mcp · 13 herramientas"]
-        Service["<b>WeeklyService</b><br/>Dominio TS · LWW · Colisiones"]
+        SyncAPI["Sync HTTP API<br/>POST /api/v1/sync"]
         AuthPort["<b>AuthPort</b><br/>(Hot-Swap: Token → Multi-user)"]
+        Service["<b>WeeklyService</b><br/>Dominio TS · LWW · Colisiones"]
         StorePort["<b>WeeklyStorePort</b><br/>(Neon Batch Adapter · 2 subrequests)"]
 
-        SyncAPI --> Service
+        MCPServer --> AuthPort
         MCPServer --> Service
-        Service --> AuthPort
+        SyncAPI --> AuthPort
+        SyncAPI --> Service
         Service --> StorePort
     end
 
     Neon[("Neon PostgreSQL<br/>Esquema multi-tenant")]
 
+    MCPClient -- "Streamable HTTP (JSON-RPC)<br/>+ Bearer Token" --> MCPServer
     OkHttp -- "HTTPS + Bearer Token<br/>(Push/Pull incremental)" --> SyncAPI
-    MCPClient -- "Streamable HTTP<br/>(JSON-RPC)" --> MCPServer
     StorePort -- "SQL over HTTP" --> Neon
 ```
 
