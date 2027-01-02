@@ -14,8 +14,8 @@ App Android de productividad semanal centrada en la planificación visual por bl
   - Alarmas exactas vía `AlarmManager` con soporte para múltiples recordatorios previos o en fecha/hora específica, reprogramación automática al reiniciar el teléfono (`BootReceiver`) y acción rápida *"Completar"* desde la notificación.
   - Resumen diario programable mediante `WorkManager` (`DailyBriefingWorker`) con depuración periódica de tareas antiguas (> 30 días).
 - **Sincronización en la Nube y Planificación por IA (MCP)**:
-  - Sincronización incremental bidireccional (Last-Write-Wins + *soft-delete*) entre Room (Android) y **Neon PostgreSQL** a través de un **Cloudflare Worker** (`POST /api/v1/sync`), configurable desde *Ajustes → Sincronización en la nube*.
-  - Servidor **MCP remoto (Streamable HTTP)** en `/mcp` con 8 herramientas (`get_week_schedule`, `find_free_slots`, `get_remains`, `create_tasks`, `move_or_update_task`, `delete_task`, `list_spleets`, `project_spleet`) para planificar semanas directo desde Antigravity, Gemini o Claude con validación de colisiones.
+  - Sincronización incremental bidireccional (Last-Write-Wins + *soft-delete*) entre Room (Android) y **Neon PostgreSQL** a través de un **Cloudflare Worker** (`POST /api/v1/sync`, 2 subrequests HTTP totales por sync para operar en el free tier), configurable desde *Ajustes → Sincronización en la nube*.
+  - Servidor **MCP remoto (Streamable HTTP)** en `/mcp` con **13 herramientas** anotadas (`get_planning_context`, `get_week_schedule`, `find_free_slots`, `get_remains`, `list_spleets`, `get_spleet_tasks`, `create_tasks`, `move_or_update_task`, `batch_update_tasks`, `save_spleet`, `project_spleet`, `delete_task`, `delete_tasks`) + skill operativa [`.agents/skills/weekly-planner/SKILL.md`](./.agents/skills/weekly-planner/SKILL.md) para planificar semanas desde Antigravity (`agy` / App), Gemini o Claude.
 - **Temas**: Claro, Oscuro y Predeterminado del sistema (paleta Material 3 en violetas pastel).
 
 ---
@@ -36,28 +36,29 @@ App Android de productividad semanal centrada en la planificación visual por bl
 
 ```text
 Weekly/
-├── domain/                       # Lógica de negocio, modelos y contratos (puertos)
+├── .agents/skills/weekly-planner/ # Skill de IA para operar el MCP de Weekly
+├── domain/                        # Lógica de negocio, modelos y contratos (puertos)
 │   └── src/
-│       ├── main/java/.../domain/ # Modelos, puertos de repositorio/sync y casos de uso
-│       └── test/java/.../domain/ # Tests unitarios de dominio
-├── app/                          # Capa Android (Room, Hilt, UI, Sync, Alarmas, Workers)
+│       ├── main/java/.../domain/  # Modelos, puertos de repositorio/sync y casos de uso
+│       └── test/java/.../domain/  # Tests unitarios de dominio
+├── app/                           # Capa Android (Room, Hilt, UI, Sync, Alarmas, Workers)
 │   └── src/main/
 │       ├── java/com/example/weekly/
-│       │   ├── data/             # AppDatabase (v18), DAOs, Entities, Mappers, Repositories, sync/
-│       │   ├── di/               # DataModule (Hilt, composición Hot-Swap)
-│       │   ├── receivers/        # AlarmReceiver, BootReceiver
-│       │   ├── ui/               # Fragments, Adapters, Dialogs, ViewModels, Views, Utils
-│       │   └── utils/            # TaskAlarmScheduler, DailyBriefingWorker, SyncWorker, SettingsManager
-│       └── res/                  # Layouts, drawables, temas y colores (day/night)
-├── backend/                      # Backend Cloud Sync + MCP (Cloudflare Workers + Neon PostgreSQL)
-│   ├── sql/001_init.sql          # Esquema multi-tenant idempotente para Neon
-│   ├── src/                      # Dominio TS, puertos, adaptadores (Neon, Auth, Sync HTTP, MCP)
-│   ├── test/                     # Tests unitarios e integración con Vitest
-│   └── README.md                 # Guía rápida de deploy en Neon + Cloudflare + cliente MCP
-└── gradle/libs.versions.toml     # Catálogo de dependencias y versiones
+│       │   ├── data/              # AppDatabase (v18), DAOs, Entities, Mappers, Repositories, sync/
+│       │   ├── di/                # DataModule (Hilt, composición Hot-Swap)
+│       │   ├── receivers/         # AlarmReceiver, BootReceiver
+│       │   ├── ui/                # Fragments, Adapters, Dialogs, ViewModels, Views, Utils
+│       │   └── utils/             # TaskAlarmScheduler, DailyBriefingWorker, SyncWorker, SettingsManager
+│       └── res/                   # Layouts, drawables, temas y colores (day/night)
+├── backend/                       # Backend Cloud Sync + MCP (Cloudflare Workers + Neon PostgreSQL)
+│   ├── sql/001_init.sql           # Esquema multi-tenant idempotente para Neon
+│   ├── src/                       # Dominio TS, puertos, adaptadores (Neon, Auth, Sync HTTP, MCP)
+│   ├── test/                      # Tests unitarios e integración con Vitest (15 tests)
+│   └── README.md                  # Guía de deploy, conexión MCP, permisos en agy e instalación de skill
+└── gradle/libs.versions.toml      # Catálogo de dependencias y versiones
 ```
 
-> Para desplegar el backend en Neon + Cloudflare Workers y conectar Antigravity / Gemini / Claude por MCP, consultá [`backend/README.md`](./backend/README.md).
+> Para desplegar el backend en Neon + Cloudflare Workers, conectar `agy` / Antigravity por MCP, configurar `/permissions` sin confirmaciones repetitivas e instalar la skill `weekly-planner`, consultá [`backend/README.md`](./backend/README.md).
 
 ---
 
@@ -216,4 +217,5 @@ npm test
 Suites incluidas:
 - `collisionDetector.test.ts` (paridad con Java incluyendo medianoche `00:00`)
 - `weeklyService.test.ts` (push/pull incremental, LWW, detección de colisiones y proyección de Spleets)
-- `httpAndMcp.test.ts` (`/health`, `/api/v1/sync` con auth Bearer y ciclo MCP completo `initialize` → `tools/list` → `tools/call`)
+- `neonBatch.test.ts` (batching en 2 subrequests HTTP totales para Cloudflare Workers free tier y deduplicación por `syncId`)
+- `httpAndMcp.test.ts` (`/health`, `/api/v1/sync` con auth Bearer, `GET /mcp -> 405` stateless y ciclo MCP completo de las 13 herramientas)

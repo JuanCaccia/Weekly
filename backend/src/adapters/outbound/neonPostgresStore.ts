@@ -176,6 +176,27 @@ export class NeonPostgresStore implements WeeklyStorePort {
     return (rows as Row[]).length > 0;
   }
 
+  async softDeleteTasks(
+    userId: string,
+    syncIds: readonly string[],
+    deletedAtMs: number
+  ): Promise<string[]> {
+    const uniqueIds = Array.from(new Set(syncIds.filter((id) => id.trim().length > 0)));
+    if (uniqueIds.length === 0) {
+      return [];
+    }
+    const sql = this.getSql();
+    const rows = await sql`
+      UPDATE tasks
+      SET deleted_at = ${deletedAtMs}, updated_at = ${deletedAtMs}
+      WHERE user_id = ${userId}
+        AND sync_id = ANY(${uniqueIds}::text[])
+        AND deleted_at IS NULL
+      RETURNING sync_id
+    `;
+    return (rows as Row[]).map((r) => String(r.sync_id));
+  }
+
   async listActiveSpleetHeaders(userId: string): Promise<SpleetHeaderRecord[]> {
     const sql = this.getSql();
     const rows = await sql`
