@@ -22,6 +22,49 @@ App Android de productividad semanal centrada en la planificación visual por bl
 
 ## Arquitectura y Stack Técnico
 
+### Diagrama de Arquitectura (Hot-Swap & MCP)
+
+```mermaid
+flowchart TB
+    subgraph Android ["Android Client (Java 11 + Hilt)"]
+        direction TB
+        UI["UI / ViewModels / Workers<br/>(SyncCoordinator, SyncWorker)"]
+        Domain["<b>:domain</b><br/>Modelos y Casos de Uso"]
+        Ports["<b>Puertos</b><br/>TaskRepository · SyncGateway · SyncAuthProvider"]
+        Room["Room Adapter<br/>(SQLite v18 · Offline-first)"]
+        OkHttp["OkHttp Adapter<br/>(Hot-Swap Sync Client)"]
+
+        UI --> Domain
+        Domain --> Ports
+        Ports -.-> Room
+        Ports -.-> OkHttp
+    end
+
+    subgraph AI ["Clientes de IA"]
+        MCPClient["Antigravity (agy) · Gemini · Claude<br/>+ Skill weekly-planner"]
+    end
+
+    subgraph Backend ["Backend Hexagonal (Cloudflare Workers · TS)"]
+        direction TB
+        SyncAPI["Sync HTTP API<br/>POST /api/v1/sync"]
+        MCPServer["MCP Server (Streamable HTTP)<br/>/mcp · 13 herramientas"]
+        Service["<b>WeeklyService</b><br/>Dominio TS · LWW · Colisiones"]
+        AuthPort["<b>AuthPort</b><br/>(Hot-Swap: Token → Multi-user)"]
+        StorePort["<b>WeeklyStorePort</b><br/>(Neon Batch Adapter · 2 subrequests)"]
+
+        SyncAPI --> Service
+        MCPServer --> Service
+        Service --> AuthPort
+        Service --> StorePort
+    end
+
+    Neon[("Neon PostgreSQL<br/>Esquema multi-tenant")]
+
+    OkHttp -- "HTTPS + Bearer Token<br/>(Push/Pull incremental)" --> SyncAPI
+    MCPClient -- "Streamable HTTP<br/>(JSON-RPC)" --> MCPServer
+    StorePort -- "SQL over HTTP" --> Neon
+```
+
 - **Lenguaje**: Java 11 (Android, con `coreLibraryDesugaring` para `java.time` desde API 24) + TypeScript (backend Cloud Sync + MCP en `backend/`).
 - **UI**: Android XML Views + Material 3 + Custom Views (`TimelineBackgroundView`, `CalendarMonthView`).
 - **Arquitectura Hexagonal (Hot-Swap)** en 2 módulos Gradle + backend independiente:
